@@ -17,6 +17,7 @@ mod audio;
 mod bindings;
 mod general;
 mod graphics;
+mod macros;
 mod netplay;
 use about::settings_about;
 pub use about::AboutMarkdown;
@@ -24,6 +25,7 @@ use audio::settings_audio;
 use bindings::settings_input;
 use general::settings_general;
 use graphics::settings_graphics;
+use macros::{macro_modal, MacroMessage, MacroView};
 use netplay::settings_netplay;
 
 /// Faint accent hairline — the divider register everywhere in the
@@ -104,6 +106,8 @@ pub struct State {
     /// showing — set by clicking a key on the drawn GBA. `None`
     /// (fresh state) shows a "click a button" hint instead.
     pub selected_key: Option<input::MappedKey>,
+    /// The macro dialog opened from the Input pane: `None` while closed.
+    pub macros: Option<MacroView>,
     /// Cached parsed markdown for the About tab. Lives here
     /// (rather than as a `static`) because `markdown::Content`
     /// is `!Sync`.
@@ -206,6 +210,8 @@ pub enum Message {
     BindingCaptured(input::PhysicalInput),
     /// User clicked Remove on the Nth binding for `k`.
     BindingRemove(input::MappedKey, usize),
+    /// A message of the macro dialog.
+    Macro(MacroMessage),
     /// User clicked Reset to defaults.
     BindingsReset,
     /// Raw key/button/axis event seen by the Input pane's capture
@@ -255,6 +261,9 @@ pub enum ConfigChange {
     CustomAccent([u8; 3]),
     AddInputBinding(input::MappedKey, input::PhysicalInput),
     RemoveInputBinding(input::MappedKey, usize),
+    /// Save a macro: replace the one at the index, or append for `None`.
+    SaveMacro(Option<usize>, input::Macro),
+    RemoveMacro(usize),
     ResetInputBindings,
 }
 
@@ -276,18 +285,18 @@ impl State {
     /// Apply a settings message to local UI state. Returns the
     /// [`Effect`] the caller performs; `None` for purely-local navigation
     /// like TabSelected.
-    pub fn update(&mut self, msg: Message) -> Option<Effect> {
+    pub fn update(&mut self, msg: Message, mapping: &input::Mapping) -> Option<Effect> {
         match msg {
             Message::OpenUrl(url) => Some(Effect::OpenUrl(url)),
             Message::OpenDataFolderPicker => Some(Effect::PickDataFolder),
             Message::UpdateNow => Some(Effect::InstallUpdate),
-            msg => self.change(msg).map(Effect::Change),
+            msg => self.change(msg, mapping).map(Effect::Change),
         }
     }
 
     /// The preference a message changes, if any, after applying its
     /// local UI state.
-    fn change(&mut self, msg: Message) -> Option<ConfigChange> {
+    fn change(&mut self, msg: Message, mapping: &input::Mapping) -> Option<ConfigChange> {
         match msg {
             Message::TabSelected(t) => {
                 if self.active_tab != t {
@@ -306,6 +315,7 @@ impl State {
                     // wrapper mid-hold; drop the held set so nothing
                     // shows stale-lit on the way back.
                     self.held = Default::default();
+                    self.macros = None;
                 }
                 None
             }
@@ -374,13 +384,18 @@ impl State {
                 None
             }
             Message::BindingCaptured(p) => {
+                if self.macro_trigger_captured(p) {
+                    return None;
+                }
                 let target = self.capture_target.take()?;
                 Some(ConfigChange::AddInputBinding(target, p))
             }
             Message::BindingRemove(k, idx) => Some(ConfigChange::RemoveInputBinding(k, idx)),
+            Message::Macro(m) => self.update_macro(m, mapping),
             Message::BindingsReset => Some(ConfigChange::ResetInputBindings),
             Message::LiveInput(ev) => {
                 self.held.apply(&ev);
+                self.macro_live_input(mapping);
                 None
             }
         }
@@ -473,6 +488,12 @@ pub fn view<'a>(
         .padding(style::PANE_GAP)
         .width(Fill)
         .height(Fill);
+    // The macro dialog floats over the whole pane. Recording needs the
+    // pane's own input capture, which the in-session modal does without.
+    let root: Element<'a, Message> = match macro_modal(lang, config, state, session_held.is_none()) {
+        Some(modal) if active == SettingsTab::Input => iced::widget::stack![Element::from(root), modal].into(),
+        _ => root.into(),
+    };
 
     // Input pane: wrap the settings UI in `InputCapture` so both
     // keyboard and gamepad events flow through one synchronous path.
@@ -484,8 +505,8 @@ pub fn view<'a>(
     // so the binding chips light up while their key is down. In a
     // session the outer session wrapper already tracks held state, so
     // no wrapper here (see `session_held` on [`view`]).
-    let capturing = state.capture_target.is_some();
-    if capturing || (state.active_tab == SettingsTab::Input && session_held.is_none()) {
+    let capturing = state.capture_target.is_some() || state.is_capturing_macro_trigger();
+    if capturing || state.is_recording_macro() || (state.active_tab == SettingsTab::Input && session_held.is_none()) {
         crate::platform::input_capture::InputCapture::new(root, move |input| {
             if capturing {
                 let captured = match input {

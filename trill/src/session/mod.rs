@@ -94,6 +94,9 @@ pub struct State {
     /// the input event stream; the user's Mapping resolves it
     /// into GBA joyflags each event.
     pub input_held: crate::platform::input::HeldState,
+    /// Plays the user's macros: started by a trigger in `input_held`,
+    /// ticked on every frame while one is running.
+    pub macro_player: crate::platform::input::MacroPlayer,
     /// Pointer-as-stylus state over the emulator surface, for the DS's
     /// touch screen. Fed by the framebuffer widget's mouse area; folded
     /// into the session input alongside the joyflags.
@@ -193,6 +196,7 @@ impl Default for State {
             opponent_panel: anim::Overlay::new(false),
             self_panel: anim::Overlay::new(false),
             input_held: crate::platform::input::HeldState::default(),
+            macro_player: crate::platform::input::MacroPlayer::default(),
             stylus: Stylus::default(),
             speed_up_engaged: false,
             settings: anim::Overlay::new(false),
@@ -439,10 +443,19 @@ impl State {
     /// resolution of everything held, plus the stylus — to the active
     /// session. Every input-shaped event ends here, so the session
     /// always holds the latest complete picture.
-    fn push_input(&self, mapping: &crate::platform::input::Mapping) {
+    fn push_input(&mut self, mapping: &crate::platform::input::Mapping) {
         if let Some(s) = self.active.as_ref() {
+            // Macros add to whatever the player holds, and only play in
+            // the game their scope names.
+            let family = s.local_game().family.id;
+            let macro_keys = self.macro_player.update(
+                &mapping.macros,
+                &self.input_held,
+                Some(family),
+                std::time::Instant::now(),
+            );
             s.set_input(trill_session::HostInput {
-                keys: mapping.to_joyflags(&self.input_held),
+                keys: mapping.to_joyflags(&self.input_held) | macro_keys,
                 touch: self.stylus.touch(),
             });
         }
@@ -530,6 +543,11 @@ impl State {
                 self.settings.close();
             }
             Message::UpdateFramebuffer => {
+                // A running macro changes the input on its own schedule,
+                // not on an input event.
+                if self.macro_player.is_running() {
+                    self.push_input(mapping);
+                }
                 // Keep the user's .sav current while they play — see
                 // `runtime::SaveBackup`. No-op for every other session kind.
                 self.autosave_singleplayer();

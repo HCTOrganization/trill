@@ -391,6 +391,10 @@ pub struct Mapping {
     /// the bit off like they do X and Y.
     pub mic: Vec<PhysicalInput>,
     pub speed_up: Vec<PhysicalInput>,
+    /// User-defined macros: timelines of console keys that play when
+    /// the macro's trigger input is pressed, optionally limited to one
+    /// game. Managed from the Input settings' macro dialog.
+    pub macros: Vec<Macro>,
 }
 
 impl Default for Mapping {
@@ -438,6 +442,7 @@ impl Default for Mapping {
             // spare.
             mic: vec![key(Code::KeyE)],
             speed_up: vec![key(Code::ShiftLeft)],
+            macros: Vec::new(),
         }
     }
 }
@@ -521,7 +526,8 @@ impl Mapping {
 /// The console inputs the user can rebind, plus the host's own
 /// speed-up. Drives the settings UI layout + the per-key add/remove
 /// flow.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MappedKey {
     Up,
     Down,
@@ -538,6 +544,47 @@ pub enum MappedKey {
     /// DS only: white noise on the microphone.
     Mic,
     SpeedUp,
+}
+
+impl MappedKey {
+    /// Console keys a macro can press, in the order the settings UI
+    /// lists them. Leaves out the mic (a held noise, not a button) and
+    /// the host-side keys.
+    pub const COMBO: [MappedKey; 12] = [
+        Self::Up,
+        Self::Down,
+        Self::Left,
+        Self::Right,
+        Self::A,
+        Self::B,
+        Self::X,
+        Self::Y,
+        Self::L,
+        Self::R,
+        Self::Start,
+        Self::Select,
+    ];
+
+    /// The joyflag bit for a console key; `None` for the mic and
+    /// speed-up, which a macro cannot press.
+    pub fn joyflag(self) -> Option<u32> {
+        use trill_session::keys;
+        Some(match self {
+            Self::Up => keys::UP,
+            Self::Down => keys::DOWN,
+            Self::Left => keys::LEFT,
+            Self::Right => keys::RIGHT,
+            Self::A => keys::A,
+            Self::B => keys::B,
+            Self::X => keys::X,
+            Self::Y => keys::Y,
+            Self::L => keys::L,
+            Self::R => keys::R,
+            Self::Start => keys::START,
+            Self::Select => keys::SELECT,
+            Self::Mic | Self::SpeedUp => return None,
+        })
+    }
 }
 
 /// Atomic input event fed to the held-state tracker. Carries the raw
@@ -675,5 +722,244 @@ pub fn describe(lang: &unic_langid::LanguageIdentifier, p: &PhysicalInput) -> (D
             let name = crate::i18n::t(lang, axis.label_key());
             (DescribeKind::Gamepad, format!("{sign}{name}"))
         }
+    }
+}
+
+/// Which games a macro plays in. Each Exe variant also covers that
+/// game's Battle Network release and related editions, so a macro
+/// recorded for one reads the same on its siblings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MacroGame {
+    #[default]
+    All,
+    Exe1,
+    Exe2,
+    Exe3,
+    Exe4,
+    Exe5,
+    Exe6,
+}
+
+impl MacroGame {
+    pub const ALL: [MacroGame; 7] = [
+        Self::All,
+        Self::Exe1,
+        Self::Exe2,
+        Self::Exe3,
+        Self::Exe4,
+        Self::Exe5,
+        Self::Exe6,
+    ];
+
+    /// Family ids (see `trill_gamesupport::Family::id`) this choice
+    /// covers. Empty for [`Self::All`], which covers every game.
+    fn family_ids(self) -> &'static [&'static str] {
+        match self {
+            Self::All => &[],
+            Self::Exe1 => &["exe1", "bn1", "exeoss"],
+            Self::Exe2 => &["exe2", "bn2"],
+            Self::Exe3 => &["exe3", "bn3"],
+            Self::Exe4 => &["exe4", "bn4", "exe45"],
+            Self::Exe5 => &["exe5", "bn5", "exe5ds", "bn5ds"],
+            Self::Exe6 => &["exe6", "bn6"],
+        }
+    }
+
+    /// Whether a macro with this setting plays in the game whose
+    /// family id is `family`.
+    pub fn applies_to(self, family: &str) -> bool {
+        self == Self::All || self.family_ids().contains(&family)
+    }
+
+    /// Display name for a specific game choice; `None` for
+    /// [`Self::All`], whose label is localized by the caller.
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::Exe1 => Some("EXE1 (BN1, OSS)"),
+            Self::Exe2 => Some("EXE2 (BN2)"),
+            Self::Exe3 => Some("EXE3 (BN3)"),
+            Self::Exe4 => Some("EXE4 (BN4, EXE4.5)"),
+            Self::Exe5 => Some("EXE5 (BN5, EXE5DS)"),
+            Self::Exe6 => Some("EXE6 (BN6)"),
+        }
+    }
+}
+
+/// Longest a single macro step may hold, in milliseconds.
+pub const MAX_STEP_MS: u32 = 60_000;
+
+/// One slice of a macro's timeline: hold exactly `keys` for `hold_ms`.
+/// An empty `keys` is a pause.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MacroStep {
+    pub keys: Vec<MappedKey>,
+    pub hold_ms: u32,
+}
+
+/// A user-defined key sequence started by pressing `trigger`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Macro {
+    pub name: String,
+    /// The keyboard key or gamepad input that starts the macro. A
+    /// macro without one never plays.
+    pub trigger: Option<PhysicalInput>,
+    pub game: MacroGame,
+    pub steps: Vec<MacroStep>,
+}
+
+impl Macro {
+    /// Total length of the timeline in milliseconds.
+    pub fn duration_ms(&self) -> u64 {
+        self.steps.iter().map(|s| u64::from(s.hold_ms)).sum()
+    }
+
+    /// The joyflags the macro holds `elapsed_ms` after it started, or
+    /// `None` once the timeline has finished.
+    pub fn flags_at(&self, elapsed_ms: u64) -> Option<u32> {
+        let mut end = 0u64;
+        for step in &self.steps {
+            end += u64::from(step.hold_ms);
+            if elapsed_ms < end {
+                return Some(step.keys.iter().fold(0, |acc, k| acc | k.joyflag().unwrap_or(0)));
+            }
+        }
+        None
+    }
+}
+
+/// Runs a session's macros: starts one on the rising edge of its
+/// trigger and reports the joyflags every running macro holds.
+#[derive(Default)]
+pub struct MacroPlayer {
+    /// Macro index and start time of every macro now playing.
+    running: Vec<(usize, std::time::Instant)>,
+    /// Whether each macro's trigger was held at the last update.
+    was_down: Vec<bool>,
+}
+
+impl MacroPlayer {
+    /// True while a macro is mid-timeline, so the caller keeps ticking
+    /// [`Self::update`] even without input events.
+    pub fn is_running(&self) -> bool {
+        !self.running.is_empty()
+    }
+
+    /// Advance to `now`. `family` is the active game's family id, or
+    /// `None` when no game is running (nothing starts then). Returns
+    /// the joyflags to OR into the player's own input.
+    pub fn update(&mut self, macros: &[Macro], held: &HeldState, family: Option<&str>, now: std::time::Instant) -> u32 {
+        self.was_down.resize(macros.len(), false);
+        self.running.retain(|(i, _)| *i < macros.len());
+        for (i, m) in macros.iter().enumerate() {
+            let down = m.trigger.as_ref().is_some_and(|t| held.is_active(t));
+            let applies = family.is_some_and(|f| m.game.applies_to(f));
+            if down && !self.was_down[i] && applies && !m.steps.is_empty() {
+                // Pressing again restarts the macro from the top.
+                self.running.retain(|(j, _)| *j != i);
+                self.running.push((i, now));
+            }
+            self.was_down[i] = down;
+        }
+        let mut flags = 0;
+        self.running.retain(|(i, start)| {
+            let elapsed = now.saturating_duration_since(*start).as_millis() as u64;
+            match macros[*i].flags_at(elapsed) {
+                Some(f) => {
+                    flags |= f;
+                    true
+                }
+                None => false,
+            }
+        });
+        flags
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn key_f() -> PhysicalInput {
+        PhysicalInput::Key(KeyPhysical(Physical::Code(Code::KeyF)))
+    }
+
+    fn sample() -> Macro {
+        Macro {
+            name: "AB".into(),
+            trigger: Some(key_f()),
+            game: MacroGame::Exe6,
+            steps: vec![
+                MacroStep {
+                    keys: vec![MappedKey::A, MappedKey::B],
+                    hold_ms: 100,
+                },
+                MacroStep {
+                    keys: vec![],
+                    hold_ms: 50,
+                },
+                MacroStep {
+                    keys: vec![MappedKey::L],
+                    hold_ms: 100,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn timeline_flags() {
+        use trill_session::keys;
+        let m = sample();
+        assert_eq!(m.duration_ms(), 250);
+        assert_eq!(m.flags_at(0), Some(keys::A | keys::B));
+        assert_eq!(m.flags_at(99), Some(keys::A | keys::B));
+        assert_eq!(m.flags_at(100), Some(0));
+        assert_eq!(m.flags_at(150), Some(keys::L));
+        assert_eq!(m.flags_at(250), None);
+    }
+
+    #[test]
+    fn game_scopes() {
+        assert!(MacroGame::All.applies_to("bcc"));
+        assert!(MacroGame::Exe1.applies_to("exeoss"));
+        assert!(MacroGame::Exe4.applies_to("exe45"));
+        assert!(MacroGame::Exe5.applies_to("bn5ds"));
+        assert!(!MacroGame::Exe6.applies_to("exe5"));
+    }
+
+    #[test]
+    fn player_starts_on_trigger_in_matching_game_only() {
+        use trill_session::keys;
+        let macros = vec![sample()];
+        let mut held = HeldState::default();
+        let mut player = MacroPlayer::default();
+        let t0 = Instant::now();
+
+        // Wrong game: the trigger does nothing.
+        held.set_key(Physical::Code(Code::KeyF), true);
+        assert_eq!(player.update(&macros, &held, Some("exe5"), t0), 0);
+        assert!(!player.is_running());
+        held.set_key(Physical::Code(Code::KeyF), false);
+        player.update(&macros, &held, Some("exe6"), t0);
+
+        // Right game: plays through, even after the trigger is released.
+        held.set_key(Physical::Code(Code::KeyF), true);
+        assert_eq!(player.update(&macros, &held, Some("exe6"), t0), keys::A | keys::B);
+        held.set_key(Physical::Code(Code::KeyF), false);
+        let t1 = t0 + Duration::from_millis(160);
+        assert_eq!(player.update(&macros, &held, Some("exe6"), t1), keys::L);
+        let t2 = t0 + Duration::from_millis(300);
+        assert_eq!(player.update(&macros, &held, Some("exe6"), t2), 0);
+        assert!(!player.is_running());
+    }
+
+    #[test]
+    fn mapping_without_macros_still_loads() {
+        let mapping: Mapping = serde_json::from_str("{}").unwrap();
+        assert!(mapping.macros.is_empty());
     }
 }

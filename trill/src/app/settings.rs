@@ -9,7 +9,7 @@ use crate::tabs;
 impl App {
     pub(super) fn update_settings(&mut self, msg: tabs::settings::Message) -> iced::Task<Message> {
         use tabs::settings::Effect as E;
-        let change = match self.settings.update(msg) {
+        let change = match self.settings.update(msg, &self.config.input_mapping) {
             None => return iced::Task::none(),
             Some(E::Change(change)) => change,
             Some(E::OpenUrl(url)) => return open_url(&url),
@@ -164,8 +164,26 @@ impl App {
                     bindings.remove(idx);
                 }
             }
+            C::SaveMacro(index, value) => {
+                let macros = &mut self.config.input_mapping.macros;
+                match index {
+                    Some(i) if i < macros.len() => macros[i] = value,
+                    _ => macros.push(value),
+                }
+            }
+            C::RemoveMacro(i) => {
+                let macros = &mut self.config.input_mapping.macros;
+                if i < macros.len() {
+                    macros.remove(i);
+                }
+            }
             C::ResetInputBindings => {
-                self.config.input_mapping = input::Mapping::default();
+                // Macros are the user's own work, not a binding default.
+                let macros = std::mem::take(&mut self.config.input_mapping.macros);
+                self.config.input_mapping = input::Mapping {
+                    macros,
+                    ..input::Mapping::default()
+                };
             }
         }
         self.persist_config();

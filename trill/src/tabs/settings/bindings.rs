@@ -272,10 +272,16 @@ pub(super) fn settings_input<'a>(
         STANDARD_PADDING,
         widgets::neutral,
     );
-    let below = row![speed, mic, horizontal_space(), reset]
-        .spacing(8)
-        .width(Length::Fixed(GBA_SHELL_WIDTH))
-        .align_y(iced::Alignment::Center);
+    let below = row![
+        speed,
+        mic,
+        super::macros::macros_button(lang),
+        horizontal_space(),
+        reset
+    ]
+    .spacing(8)
+    .width(Length::Fixed(GBA_SHELL_WIDTH))
+    .align_y(iced::Alignment::Center);
 
     container(column![shell, below].spacing(14))
         .width(Fill)
