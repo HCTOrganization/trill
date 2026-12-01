@@ -455,7 +455,7 @@ impl State {
                 std::time::Instant::now(),
             );
             s.set_input(trill_session::HostInput {
-                keys: mapping.to_joyflags(&self.input_held) | macro_keys,
+                keys: mapping.remap_y(mapping.to_joyflags(&self.input_held) | macro_keys, family),
                 touch: self.stylus.touch(),
             });
         }

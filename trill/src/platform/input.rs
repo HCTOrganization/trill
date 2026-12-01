@@ -395,6 +395,9 @@ pub struct Mapping {
     /// the macro's trigger input is pressed, optionally limited to one
     /// game. Managed from the Input settings' macro dialog.
     pub macros: Vec<Macro>,
+    /// In GBA games, Y (a DS-only key the GBA ignores) presses B and
+    /// Left together. Has no effect in DS games.
+    pub y_as_b_left: bool,
 }
 
 impl Default for Mapping {
@@ -443,6 +446,7 @@ impl Default for Mapping {
             mic: vec![key(Code::KeyE)],
             speed_up: vec![key(Code::ShiftLeft)],
             macros: Vec::new(),
+            y_as_b_left: false,
         }
     }
 }
@@ -516,6 +520,17 @@ impl Mapping {
             | bit_if(&self.start, keys::START)
             | bit_if(&self.select, keys::SELECT)
             | bit_if(&self.mic, keys::MIC)
+    }
+
+    /// Apply the Y-as-B+Left option to the final joyflags for the game
+    /// whose family id is `family`. DS games keep Y as it is.
+    pub fn remap_y(&self, keys: u32, family: &str) -> u32 {
+        use trill_session::keys as k;
+        if self.y_as_b_left && !is_ds_family(family) && keys & k::Y != 0 {
+            (keys & !k::Y) | k::B | k::LEFT
+        } else {
+            keys
+        }
     }
 
     pub fn speed_up_held(&self, state: &HeldState) -> bool {
@@ -723,6 +738,11 @@ pub fn describe(lang: &unic_langid::LanguageIdentifier, p: &PhysicalInput) -> (D
             (DescribeKind::Gamepad, format!("{sign}{name}"))
         }
     }
+}
+
+/// Whether a game family runs on the DS rather than the GBA.
+fn is_ds_family(family: &str) -> bool {
+    matches!(family, "bn5ds" | "exe5ds" | "exeoss")
 }
 
 /// Which games a macro plays in. Each Exe variant also covers that
@@ -955,6 +975,21 @@ mod tests {
         let t2 = t0 + Duration::from_millis(300);
         assert_eq!(player.update(&macros, &held, Some("exe6"), t2), 0);
         assert!(!player.is_running());
+    }
+
+    #[test]
+    fn y_as_b_left_only_in_gba_games() {
+        use trill_session::keys;
+        let mut mapping = Mapping::default();
+        assert_eq!(mapping.remap_y(keys::Y, "exe6"), keys::Y);
+        mapping.y_as_b_left = true;
+        assert_eq!(
+            mapping.remap_y(keys::Y | keys::A, "exe6"),
+            keys::A | keys::B | keys::LEFT
+        );
+        assert_eq!(mapping.remap_y(keys::Y, "bn5ds"), keys::Y);
+        assert_eq!(mapping.remap_y(keys::Y, "exeoss"), keys::Y);
+        assert_eq!(mapping.remap_y(keys::A, "exe6"), keys::A);
     }
 
     #[test]

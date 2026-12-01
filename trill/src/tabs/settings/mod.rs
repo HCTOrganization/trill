@@ -212,6 +212,8 @@ pub enum Message {
     BindingRemove(input::MappedKey, usize),
     /// A message of the macro dialog.
     Macro(MacroMessage),
+    /// "Map Y to B + Left in GBA games" checkbox toggled.
+    ToggleYAsBLeft(bool),
     /// User clicked Reset to defaults.
     BindingsReset,
     /// Raw key/button/axis event seen by the Input pane's capture
@@ -262,6 +264,7 @@ pub enum ConfigChange {
     AddInputBinding(input::MappedKey, input::PhysicalInput),
     RemoveInputBinding(input::MappedKey, usize),
     /// Save a macro: replace the one at the index, or append for `None`.
+    YAsBLeft(bool),
     SaveMacro(Option<usize>, input::Macro),
     RemoveMacro(usize),
     ResetInputBindings,
@@ -392,6 +395,7 @@ impl State {
             }
             Message::BindingRemove(k, idx) => Some(ConfigChange::RemoveInputBinding(k, idx)),
             Message::Macro(m) => self.update_macro(m, mapping),
+            Message::ToggleYAsBLeft(b) => Some(ConfigChange::YAsBLeft(b)),
             Message::BindingsReset => Some(ConfigChange::ResetInputBindings),
             Message::LiveInput(ev) => {
                 self.held.apply(&ev);

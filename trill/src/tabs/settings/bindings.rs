@@ -283,7 +283,13 @@ pub(super) fn settings_input<'a>(
     .width(Length::Fixed(GBA_SHELL_WIDTH))
     .align_y(iced::Alignment::Center);
 
-    container(column![shell, below].spacing(14))
+    let y_as_b_left = container(option_row::<Message>(
+        t!(lang, "settings-input-y-as-b-left"),
+        toggle(mapping.y_as_b_left, Message::ToggleYAsBLeft),
+    ))
+    .width(Length::Fixed(GBA_SHELL_WIDTH));
+
+    container(column![shell, below, y_as_b_left].spacing(14))
         .width(Fill)
         .align_x(iced::alignment::Horizontal::Center)
         .padding(style::PANE_PADDING)

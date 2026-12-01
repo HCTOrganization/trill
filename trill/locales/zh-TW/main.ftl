@@ -319,6 +319,7 @@ settings-input-add = 新增綁定
 settings-input-reset = 還原預設
 settings-input-select-hint = 點擊按鍵以編輯其綁定
 settings-input-macros = 巨集
+settings-input-y-as-b-left = 在 GBA 遊戲中，將按下 Y 視作同時按下 B 和 ←
 settings-macros-title = 巨集
 settings-macros-empty = 還沒有巨集。新增一個，按下觸發鍵即可自動輸入一串按鍵。
 settings-macros-add = 新增巨集

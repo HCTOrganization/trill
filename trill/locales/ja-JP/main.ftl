@@ -313,6 +313,7 @@ settings-input-add = 割り当てを追加
 settings-input-reset = 初期設定に戻す
 settings-input-select-hint = ボタンをクリックして割り当てを編集
 settings-input-macros = マクロ
+settings-input-y-as-b-left = GBAタイトルでは、Yを押すとBと←を同時に押したものとして扱う
 settings-macros-title = マクロ
 settings-macros-empty = マクロはまだありません。追加すると、トリガーキーを押すだけで一連の入力を再生できます。
 settings-macros-add = マクロを追加

@@ -164,6 +164,7 @@ impl App {
                     bindings.remove(idx);
                 }
             }
+            C::YAsBLeft(b) => self.config.input_mapping.y_as_b_left = b,
             C::SaveMacro(index, value) => {
                 let macros = &mut self.config.input_mapping.macros;
                 match index {

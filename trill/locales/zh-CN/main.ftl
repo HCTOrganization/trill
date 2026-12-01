@@ -319,6 +319,7 @@ settings-input-add = 添加绑定
 settings-input-reset = 恢复默认
 settings-input-select-hint = 点击按键以编辑其绑定
 settings-input-macros = 宏
+settings-input-y-as-b-left = 在 GBA 游戏中，将按下 Y 视作同时按下 B 和 ←
 settings-macros-title = 宏
 settings-macros-empty = 还没有宏。添加一个，按下触发键即可自动输入一串按键。
 settings-macros-add = 添加宏
