@@ -8,7 +8,9 @@ use super::*;
 // Explicit: macros reached only through the glob above are ambiguous.
 use sweeten::widget::{column, row};
 
-use crate::platform::input::{Macro, MacroGame, MacroStep, MappedKey, Mapping, PhysicalInput, MAX_STEP_MS};
+use crate::platform::input::{
+    Macro, MacroGame, MacroStep, MappedKey, Mapping, PhysicalInput, MAX_STEP_MS, MIN_STEP_MS,
+};
 use crate::platform::macro_presets::PRESETS;
 use std::time::Instant;
 
@@ -83,7 +85,9 @@ impl MacroDraft {
     }
 
     fn is_valid(&self) -> bool {
-        self.value.trigger.is_some() && !self.value.steps.is_empty()
+        self.value.trigger.is_some()
+            && !self.value.steps.is_empty()
+            && self.value.steps.iter().all(|s| s.hold_ms >= MIN_STEP_MS)
     }
 
     /// Stop recording and, when something was pressed, replace the
@@ -125,7 +129,7 @@ impl Recorder {
         let ms = now
             .saturating_duration_since(self.last)
             .as_millis()
-            .clamp(1, u128::from(MAX_STEP_MS)) as u32;
+            .clamp(u128::from(MIN_STEP_MS), u128::from(MAX_STEP_MS)) as u32;
         self.steps.push(MacroStep {
             keys: self.current.clone(),
             hold_ms: ms,
@@ -648,7 +652,15 @@ fn macro_editor<'a>(lang: &'a LanguageIdentifier, draft: &'a MacroDraft, can_rec
                         .padding([4, 8])
                         .width(Length::Fixed(84.0))
                         .style(widgets::chunky_text_input),
-                    text("ms").size(TEXT_CAPTION),
+                    if step.hold_ms < MIN_STEP_MS {
+                        text(format!("≥ {MIN_STEP_MS} ms"))
+                            .size(TEXT_CAPTION)
+                            .style(|theme: &iced::Theme| iced::widget::text::Style {
+                                color: Some(theme.palette().danger),
+                            })
+                    } else {
+                        text("ms").size(TEXT_CAPTION)
+                    },
                     widgets::icon_button(
                         Icon::X,
                         t!(lang, "settings-macro-step-remove"),

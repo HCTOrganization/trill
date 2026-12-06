@@ -809,6 +809,9 @@ impl MacroGame {
 
 /// Longest a single macro step may hold, in milliseconds.
 pub const MAX_STEP_MS: u32 = 60_000;
+/// Shortest a macro step may hold, in milliseconds: the minimum input
+/// latency, below which the game would not see the step.
+pub const MIN_STEP_MS: u32 = 25;
 
 /// One slice of a macro's timeline: hold exactly `keys` for `hold_ms`.
 /// An empty `keys` is a pause.
@@ -817,6 +820,14 @@ pub const MAX_STEP_MS: u32 = 60_000;
 pub struct MacroStep {
     pub keys: Vec<MappedKey>,
     pub hold_ms: u32,
+}
+
+impl MacroStep {
+    /// How long the step lasts when played: never below [`MIN_STEP_MS`],
+    /// even for a config edited by hand.
+    pub fn effective_ms(&self) -> u32 {
+        self.hold_ms.max(MIN_STEP_MS)
+    }
 }
 
 /// A user-defined key sequence started by pressing `trigger`.
@@ -834,7 +845,7 @@ pub struct Macro {
 impl Macro {
     /// Total length of the timeline in milliseconds.
     pub fn duration_ms(&self) -> u64 {
-        self.steps.iter().map(|s| u64::from(s.hold_ms)).sum()
+        self.steps.iter().map(|s| u64::from(s.effective_ms())).sum()
     }
 
     /// The joyflags the macro holds `elapsed_ms` after it started, or
@@ -842,7 +853,7 @@ impl Macro {
     pub fn flags_at(&self, elapsed_ms: u64) -> Option<u32> {
         let mut end = 0u64;
         for step in &self.steps {
-            end += u64::from(step.hold_ms);
+            end += u64::from(step.effective_ms());
             if elapsed_ms < end {
                 return Some(step.keys.iter().fold(0, |acc, k| acc | k.joyflag().unwrap_or(0)));
             }
@@ -940,6 +951,26 @@ mod tests {
         assert_eq!(m.flags_at(100), Some(0));
         assert_eq!(m.flags_at(150), Some(keys::L));
         assert_eq!(m.flags_at(250), None);
+    }
+
+    #[test]
+    fn steps_never_play_shorter_than_the_minimum() {
+        let m = Macro {
+            steps: vec![
+                MacroStep {
+                    keys: vec![MappedKey::A],
+                    hold_ms: 1,
+                },
+                MacroStep {
+                    keys: vec![],
+                    hold_ms: 0,
+                },
+            ],
+            ..Macro::default()
+        };
+        assert_eq!(m.duration_ms(), u64::from(2 * MIN_STEP_MS));
+        assert!(m.flags_at(u64::from(MIN_STEP_MS) - 1).is_some());
+        assert_eq!(m.flags_at(u64::from(MIN_STEP_MS)), Some(0));
     }
 
     #[test]
