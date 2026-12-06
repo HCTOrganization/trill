@@ -9,6 +9,7 @@ use super::*;
 use sweeten::widget::{column, row};
 
 use crate::platform::input::{Macro, MacroGame, MacroStep, MappedKey, Mapping, PhysicalInput, MAX_STEP_MS};
+use crate::platform::macro_presets::PRESETS;
 use std::time::Instant;
 
 /// Width of the dialog card. The in-session settings panel's body is
@@ -26,6 +27,11 @@ pub enum MacroMessage {
     Close,
     /// Start a new macro.
     Add,
+    /// Show the list of ready-made macros.
+    Presets,
+    /// Start a new macro from the Nth ready-made one.
+    /// The flag asks for the Japanese name.
+    PresetAdd(usize, bool),
     /// Edit the Nth saved macro.
     Edit(usize),
     /// Delete the Nth saved macro.
@@ -52,6 +58,7 @@ pub enum MacroMessage {
 /// What the dialog is showing.
 pub enum MacroView {
     List,
+    Presets,
     Edit(MacroDraft),
 }
 
@@ -151,7 +158,7 @@ impl State {
     fn macro_draft(&mut self) -> Option<&mut MacroDraft> {
         match self.macros.as_mut()? {
             MacroView::Edit(draft) => Some(draft),
-            MacroView::List => None,
+            MacroView::List | MacroView::Presets => None,
         }
     }
 
@@ -194,6 +201,12 @@ impl State {
             MacroMessage::Noop => {}
             MacroMessage::Open => self.macros = Some(MacroView::List),
             MacroMessage::Close => self.macros = None,
+            MacroMessage::Presets => self.macros = Some(MacroView::Presets),
+            MacroMessage::PresetAdd(i, ja) => {
+                if let Some(preset) = PRESETS.get(i) {
+                    self.macros = Some(MacroView::Edit(MacroDraft::new(None, preset.to_macro(ja))));
+                }
+            }
             MacroMessage::Add => self.macros = Some(MacroView::Edit(MacroDraft::new(None, Macro::default()))),
             MacroMessage::Edit(i) => {
                 if let Some(m) = mapping.macros.get(i) {
@@ -353,6 +366,7 @@ pub(super) fn macro_modal<'a>(
 ) -> Option<Element<'a, Message>> {
     let panel = match state.macros.as_ref()? {
         MacroView::List => macro_list(lang, &config.input_mapping),
+        MacroView::Presets => preset_list(lang),
         MacroView::Edit(draft) => macro_editor(lang, draft, can_record),
     };
     let card = container(panel)
@@ -429,13 +443,64 @@ fn macro_list<'a>(lang: &'a LanguageIdentifier, mapping: &'a Mapping) -> Element
             t!(lang, "playback-close")
         ),
         container(scrollable(list).style(widgets::chunky_scrollable)).max_height(320.0),
-        widgets::labeled_icon_button(
-            Icon::Plus,
-            t!(lang, "settings-macros-add"),
-            msg(MacroMessage::Add),
-            STANDARD_PADDING,
-            widgets::primary_button,
+        row![
+            widgets::labeled_icon_button(
+                Icon::Plus,
+                t!(lang, "settings-macros-add"),
+                msg(MacroMessage::Add),
+                STANDARD_PADDING,
+                widgets::primary_button,
+            ),
+            widgets::labeled_icon_button(
+                Icon::ListPlus,
+                t!(lang, "settings-macros-presets"),
+                msg(MacroMessage::Presets),
+                STANDARD_PADDING,
+                widgets::neutral,
+            ),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .into()
+}
+
+/// The ready-made macros. Picking one opens it in the editor, where the
+/// trigger still has to be chosen.
+fn preset_list<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
+    let ja = lang.language.as_str() == "ja";
+    let mut list = column![].spacing(8);
+    for (i, preset) in PRESETS.iter().enumerate() {
+        let detail = format!("{}  ·  {}", game_label(lang, preset.game), preset.describe());
+        list = list.push(
+            row![
+                column![
+                    text(preset.display_name(ja)).size(TEXT_BODY),
+                    text(detail).size(TEXT_CAPTION).style(widgets::muted_text_style),
+                ]
+                .spacing(2)
+                .width(Fill),
+                widgets::icon_button(
+                    Icon::Plus,
+                    t!(lang, "settings-macros-add"),
+                    msg(MacroMessage::PresetAdd(i, ja)),
+                    STANDARD_PADDING
+                ),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    }
+    column![
+        dialog_header(
+            t!(lang, "settings-macros-presets"),
+            msg(MacroMessage::Back),
+            t!(lang, "save-action-cancel")
         ),
+        text(t!(lang, "settings-macros-presets-hint"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+        container(scrollable(list).style(widgets::chunky_scrollable)).max_height(340.0),
     ]
     .spacing(12)
     .into()

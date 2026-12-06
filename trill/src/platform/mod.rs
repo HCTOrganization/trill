@@ -15,6 +15,7 @@ pub mod audio;
 pub mod crash;
 pub mod input;
 pub mod input_capture;
+pub mod macro_presets;
 #[cfg(target_os = "macos")]
 pub mod mac_quit;
 pub mod video;
