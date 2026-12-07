@@ -97,6 +97,9 @@ pub struct State {
     /// Plays the user's macros: started by a trigger in `input_held`,
     /// ticked on every frame while one is running.
     pub macro_player: crate::platform::input::MacroPlayer,
+    /// Whether macros and the Y remap may play: off for a PvP match
+    /// that did not announce them (see `Launch::macros_allowed`).
+    pub macros_allowed: bool,
     /// Pointer-as-stylus state over the emulator surface, for the DS's
     /// touch screen. Fed by the framebuffer widget's mouse area; folded
     /// into the session input alongside the joyflags.
@@ -197,6 +200,7 @@ impl Default for State {
             self_panel: anim::Overlay::new(false),
             input_held: crate::platform::input::HeldState::default(),
             macro_player: crate::platform::input::MacroPlayer::default(),
+            macros_allowed: true,
             stylus: Stylus::default(),
             speed_up_engaged: false,
             settings: anim::Overlay::new(false),
@@ -402,6 +406,7 @@ impl State {
         self.pvp_panes = launch.pvp_panes;
         self.replay_path = launch.replay_path;
         self.backdrop = launch.backdrop;
+        self.macros_allowed = launch.macros_allowed;
         if config.show_opponent_setup && self.pvp_panes.as_ref().is_some_and(|p| p.opponent_loaded.is_some()) {
             self.opponent_panel.open();
         }
@@ -448,6 +453,13 @@ impl State {
             // Macros add to whatever the player holds, and only play in
             // the game their scope names.
             let family = s.local_game().family.id;
+            if !self.macros_allowed {
+                s.set_input(trill_session::HostInput {
+                    keys: mapping.to_joyflags(&self.input_held),
+                    touch: self.stylus.touch(),
+                });
+                return;
+            }
             let macro_keys = self.macro_player.update(
                 &mapping.macros,
                 &self.input_held,

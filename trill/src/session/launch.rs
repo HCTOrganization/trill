@@ -16,6 +16,10 @@ pub struct Launch {
     /// The game's background art, loaded with the session rather than
     /// while drawing it.
     pub(super) backdrop: Option<iced::widget::image::Handle>,
+    /// Whether the user's macros may play in this session. False for a
+    /// PvP match whose lobby settings did not announce macros, so a macro
+    /// added mid-match can't play unannounced.
+    pub(super) macros_allowed: bool,
 }
 
 impl Launch {
@@ -25,6 +29,7 @@ impl Launch {
             runtime,
             pvp_panes: None,
             replay_path: None,
+            macros_allowed: true,
         }
     }
 }
@@ -147,6 +152,7 @@ pub async fn spawn_pvp(
     };
     let opponent_build_warnings =
         selection::editor(remote_game).build_warnings(&prepared.remote.prepared, prepared.remote.validation.as_ref());
+    let macros_announced = pre_match.terms.local_settings.macros_enabled;
     let opponent_loaded = (!pre_match.terms.remote_settings.blind_setup)
         .then(|| selection::editor(remote_game).load(prepared.remote.prepared));
     let local_loaded = selection::editor(local_game).load(prepared.local.prepared);
@@ -178,6 +184,7 @@ pub async fn spawn_pvp(
             opponent_build_warnings,
             config.pvp_setup_pane_widths,
         )),
+        macros_allowed: macros_announced,
         ..Launch::new(runtime)
     })
 }

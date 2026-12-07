@@ -361,6 +361,8 @@ fn after_state_change(handle: &Handle) {
                     // No blind-setup toggle: this build has no save viewer
                     // to blind, so there is nothing for the flag to hide.
                     blind_setup: false,
+                    // No macros in the browser build.
+                    macros_enabled: false,
                 },
                 |local, remote| library.catalog.compatibility_facts(local, remote),
             )

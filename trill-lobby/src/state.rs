@@ -434,6 +434,18 @@ impl State {
         {
             self.invalidate_local_commit();
         }
+        // Turning macros on after the peer readied voids their commit, the
+        // same way blinding our setup does: they readied against a
+        // macro-free opponent and must re-ready knowing.
+        if self
+            .lobby
+            .local
+            .as_ref()
+            .is_some_and(|prev| !prev.macros_enabled && settings.macros_enabled)
+        {
+            self.handshake.remote = RemoteReady::NotReady;
+            self.handshake.local.revoke_start_match();
+        }
         self.lobby.local = Some(settings.clone());
         self.send(Command::Settings(Box::new(settings)));
     }
@@ -448,7 +460,9 @@ impl State {
             .lobby
             .remote
             .as_ref()
-            .map(|prev| !prev.blind_setup && settings.blind_setup)
+            .map(|prev| {
+                (!prev.blind_setup && settings.blind_setup) || (!prev.macros_enabled && settings.macros_enabled)
+            })
             .unwrap_or(false);
         self.lobby.remote = Some(settings);
         if downgrade {

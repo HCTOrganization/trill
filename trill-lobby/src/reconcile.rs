@@ -122,6 +122,7 @@ mod tests {
             nickname: String::new(),
             match_type,
             blind_setup: false,
+            macros_enabled: false,
             game_info: Some(protocol::GameInfo {
                 family_and_variant: ("example".into(), 0),
                 patch: None,

@@ -461,6 +461,7 @@ impl<'a> Lobby<'a> {
                 lang,
                 t!(lang, "play-you"),
                 t!(lang, "lobby-blind-self-on"),
+                t!(lang, "lobby-macros-self-on"),
                 Some(self.state.local.as_ref().unwrap_or(&self.local_fallback)),
                 self.ready.local_ready && !failed,
             ),
@@ -468,6 +469,7 @@ impl<'a> Lobby<'a> {
                 lang,
                 t!(lang, "play-opponent"),
                 t!(lang, "lobby-blind-peer-on"),
+                t!(lang, "lobby-macros-peer-on"),
                 self.state.remote.as_ref(),
                 self.ready.remote_ready && !failed,
             ),
@@ -845,6 +847,7 @@ fn side_card(
     lang: &LanguageIdentifier,
     label: String,
     blind_tip: String,
+    macros_tip: String,
     settings: Option<&Settings>,
     ready: bool,
 ) -> Element<'static, Message> {
@@ -890,6 +893,18 @@ fn side_card(
                     .size(TEXT_HEADING)
                     .style(widgets::danger_text_style),
                 widgets::tooltip_bubble(blind_tip),
+                iced::widget::tooltip::Position::Top,
+            )
+            .gap(4),
+        );
+    }
+    // Macros get the same treatment as the blind eye, with a lightning
+    // bolt: both players see that this side will play with macros.
+    if settings.macros_enabled {
+        name_row = name_row.push(
+            iced::widget::tooltip(
+                Icon::Zap.widget().size(TEXT_HEADING).style(widgets::danger_text_style),
+                widgets::tooltip_bubble(macros_tip),
                 iced::widget::tooltip::Position::Top,
             )
             .gap(4),

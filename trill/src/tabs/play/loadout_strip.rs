@@ -75,6 +75,9 @@ pub fn local_settings(
         match_type: lobby.match_type,
         game_info: selection.game_info(),
         blind_setup: lobby.blind_setup,
+        macros_enabled: selection
+            .game()
+            .is_some_and(|g| config.input_mapping.macros_active(g.family.id)),
     }
 }
 

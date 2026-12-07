@@ -3,21 +3,15 @@
 //! `net/control/protocol.rs`), the commit/reveal `NegotiatedState` and
 //! its commitment construction, and the reveal's chunking constant.
 //!
-//! `VERSION` is derived from [`crate::PROTOCOL_VERSION`] (the
-//! signaling-server reject path sends the full u32; the per-peer Hello
-//! sends this u8), so the two can't disagree — but the Hello field is a
-//! byte, so the version must stay ≤ 0xff. The assert below turns the
-//! eventual overflow into a build failure instead of a silent wrap that
-//! would let peers 256 versions apart negotiate as "equal".
+//! `VERSION` is [`crate::PROTOCOL_VERSION`] itself, so the signaling
+//! server's reject path and the per-peer Hello can't disagree. The Hello
+//! carries it as a full u32 (varint-encoded): it used to be a u8, which
+//! capped the version at 0xff.
 
 use bincode::Options;
 use std::sync::LazyLock;
 
-pub const VERSION: u8 = crate::PROTOCOL_VERSION as u8;
-const _: () = assert!(
-    crate::PROTOCOL_VERSION <= u8::MAX as u32,
-    "PROTOCOL_VERSION no longer fits the Hello packet's u8; widen the wire field before bumping past 0xff"
-);
+pub const VERSION: u32 = crate::PROTOCOL_VERSION;
 
 /// The reveal stream's chunking: the zstd'd [`NegotiatedState`] travels
 /// as [`Chunk`] packets of at most this many payload bytes (the last
@@ -89,7 +83,12 @@ impl Packet {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Hello {
-    pub protocol_version: u8,
+    /// Widened from u8 at 0xCB20. Under varint encoding a value below 251
+    /// is still the one byte an old peer sent, so an old peer's Hello
+    /// decodes here as its (lower) version and is turned away as too old.
+    /// Ours is three bytes, which an old peer can't decode as its u8
+    /// field (trailing bytes), so it fails the handshake on its side too.
+    pub protocol_version: u32,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -153,6 +152,10 @@ pub struct Settings {
     pub match_type: (u8, u8),
     pub game_info: Option<GameInfo>,
     pub blind_setup: bool,
+    /// The sender has input macros (or the Y-as-B+Left remap) that will
+    /// play in the game it has picked. Shown to both players in the lobby;
+    /// the session plays macros in the match only if this was announced.
+    pub macros_enabled: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]

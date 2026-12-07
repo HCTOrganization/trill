@@ -188,7 +188,9 @@ impl App {
             }
         }
         self.persist_config();
-        iced::Task::none()
+        // A lobby's announced settings follow the config: a macro saved or
+        // removed while connected reaches the opponent straight away.
+        self.resend_settings_if_lobby()
     }
 
     pub(super) fn update_welcome(&mut self, msg: tabs::welcome::Message) -> iced::Task<Message> {

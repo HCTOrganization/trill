@@ -110,4 +110,7 @@ pub mod derive;
 // bytes — the file the game itself calls most recently saved — so the
 // choice travels inside `save_data` and priming reads it there on both
 // peers.
-pub const PROTOCOL_VERSION: u32 = 0x56;
+// 0xCB20: Bump that much to break support with all previous versions.
+// The bump is intentional for informing if the opponent got macro
+// enabled.
+pub const PROTOCOL_VERSION: u32 = 0xCB20;

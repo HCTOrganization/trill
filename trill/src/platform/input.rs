@@ -533,6 +533,17 @@ impl Mapping {
         }
     }
 
+    /// Whether any macro, or the Y-as-B+Left remap, would play in the
+    /// game whose family id is `family`. This is what the netplay lobby
+    /// announces to the opponent.
+    pub fn macros_active(&self, family: &str) -> bool {
+        let macro_plays = self
+            .macros
+            .iter()
+            .any(|m| m.trigger.is_some() && !m.steps.is_empty() && m.game.applies_to(family));
+        macro_plays || (self.y_as_b_left && !is_ds_family(family))
+    }
+
     pub fn speed_up_held(&self, state: &HeldState) -> bool {
         self.speed_up.iter().any(|p| state.is_active(p))
     }
@@ -1021,6 +1032,24 @@ mod tests {
         assert_eq!(mapping.remap_y(keys::Y, "bn5ds"), keys::Y);
         assert_eq!(mapping.remap_y(keys::Y, "exeoss"), keys::Y);
         assert_eq!(mapping.remap_y(keys::A, "exe6"), keys::A);
+    }
+
+    #[test]
+    fn macros_active_follows_scope_and_trigger() {
+        let mut mapping = Mapping::default();
+        assert!(!mapping.macros_active("exe6"));
+        mapping.y_as_b_left = true;
+        assert!(mapping.macros_active("exe6"));
+        assert!(!mapping.macros_active("exeoss"));
+        mapping.y_as_b_left = false;
+        let mut m = sample();
+        mapping.macros.push(m.clone());
+        assert!(mapping.macros_active("bn6"));
+        assert!(!mapping.macros_active("exe5"));
+        // A macro without a trigger can never play.
+        m.trigger = None;
+        mapping.macros = vec![m];
+        assert!(!mapping.macros_active("exe6"));
     }
 
     #[test]
