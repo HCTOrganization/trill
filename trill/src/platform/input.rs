@@ -811,7 +811,7 @@ impl MacroGame {
 pub const MAX_STEP_MS: u32 = 60_000;
 /// Shortest a macro step may hold, in milliseconds: the minimum input
 /// latency, below which the game would not see the step.
-pub const MIN_STEP_MS: u32 = 25;
+pub const MIN_STEP_MS: u32 = 30;
 
 /// One slice of a macro's timeline: hold exactly `keys` for `hold_ms`.
 /// An empty `keys` is a pause.
