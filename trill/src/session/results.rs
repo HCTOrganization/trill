@@ -49,6 +49,10 @@ pub struct MatchResults {
     /// returning from a replay watch finds it long elapsed, so the card sits
     /// at rest instead of replaying its entrance.
     pub revealed_at: iced::time::Instant,
+    /// The post-match save exchange with the opponent, offered on a match
+    /// that ran to its end with the opponent still connected. Dropping it
+    /// (dismissing the screen) closes the connection it keeps open.
+    pub exchange: Option<super::exchange::Exchange>,
 }
 
 /// One round on the results card: the outcome plus the cooked series for
@@ -112,6 +116,12 @@ impl MatchResults {
             replay_path: pvp.replay_path.clone(),
             max_hp,
             revealed_at: iced::time::Instant::now(),
+            exchange: match end {
+                MatchEnd::Completed => pvp.start_save_exchange().map(|(exchange, events)| {
+                    super::exchange::Exchange::new(exchange, events, pvp.remote_game(), pvp.remote_nickname.clone())
+                }),
+                MatchEnd::Disconnected => None,
+            },
         };
         anim::kick(view::results::reveal_duration(&results));
         results

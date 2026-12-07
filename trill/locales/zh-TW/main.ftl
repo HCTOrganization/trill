@@ -153,6 +153,15 @@ session-results-round = 第 { $number } 回合
 session-results-draws = { $count } 個回合以平手作收
 session-results-watch-replay = 觀看重播
 session-results-done = 完成
+session-exchange-question = 是否要與對手交換存檔？
+session-exchange-peer-wants = 對手希望與你交換存檔。
+session-exchange-yes = 是
+session-exchange-no = 否
+session-exchange-waiting = 正在等待對手回應…
+session-exchange-transferring = 正在交換存檔…
+session-exchange-saved = 已收到對手的存檔：{ $name }
+session-exchange-failed = 存檔交換失敗：{ $reason }
+session-exchange-ok = 確定
 
 # Save view sub-tabs
 

@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 trill-platform = { path = "../trill-platform" }
 trill-net = { path = "../trill-net", optional = true }
+zstd = { workspace = true, optional = true }
 bytemuck.workspace = true
 chrono = { workspace = true, default-features = true }
 log.workspace = true
@@ -33,4 +34,4 @@ workspace = true
 
 [features]
 default = ["netplay"]
-netplay = ["dep:trill-net"]
+netplay = ["dep:trill-net", "dep:zstd"]

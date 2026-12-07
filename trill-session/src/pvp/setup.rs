@@ -278,6 +278,8 @@ impl PvpSession {
             metrics,
             link_code: pre_match.terms.link_code,
             remote_nickname: pre_match.terms.remote_settings.nickname,
+            remote_game,
+            local_save: pre_match.terms.local_save_data,
             frame_delay,
             stats,
             replay_path,

@@ -69,6 +69,13 @@ pub enum Packet {
     /// mid-match watch ignores as stray traffic (hence no version bump) —
     /// it just falls back to that window.
     Goodbye(Goodbye),
+    // Post-match save exchange, on this same channel once the match is
+    // over (see [`SaveOffer`]). Appended last so every earlier variant
+    // keeps its discriminant.
+    SaveOffer(SaveOffer),
+    SaveDecline(SaveDecline),
+    SaveStart(SaveStart),
+    SaveChunk(SaveChunk),
 }
 
 impl Packet {
@@ -175,6 +182,31 @@ pub struct Primed {}
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Goodbye {}
+/// Largest save file the post-match exchange accepts, both as the zstd
+/// stream on the wire and once decompressed. Real saves are under 1 MiB;
+/// the cap only stops a hostile peer from making us buffer or inflate
+/// without bound.
+pub const MAX_EXCHANGED_SAVE_LEN: usize = 8 * 1024 * 1024;
+/// "I want to swap save files." Sent once the sender has said yes after a
+/// match. Nothing is transferred until both sides have sent one: each
+/// peer starts sending its own save on the second offer it sees (its own
+/// or the peer's), so a "no" never leaks a file.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct SaveOffer {}
+/// "No, thanks." Ends the exchange for both sides.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct SaveDecline {}
+/// Opens a save transfer: the total byte length of the zstd stream the
+/// [`SaveChunk`] packets that follow carry (chunked at
+/// [`REVEAL_CHUNK_SIZE`]). There is no end-of-stream sentinel.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct SaveStart {
+    pub len: u64,
+}
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct SaveChunk {
+    pub chunk: Vec<u8>,
+}
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct NegotiatedState {
@@ -213,4 +245,33 @@ pub fn make_commitment(buf: &[u8]) -> [u8; 16] {
     let mut out = [0u8; 16];
     h.finalize_xof().read(&mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_exchange_packets_roundtrip() {
+        for packet in [
+            Packet::SaveOffer(SaveOffer {}),
+            Packet::SaveDecline(SaveDecline {}),
+            Packet::SaveStart(SaveStart { len: 123_456 }),
+            Packet::SaveChunk(SaveChunk {
+                chunk: vec![0x5a; REVEAL_CHUNK_SIZE],
+            }),
+        ] {
+            let bytes = packet.serialize().unwrap();
+            let back = Packet::deserialize(&bytes).unwrap();
+            assert_eq!(format!("{packet:?}"), format!("{back:?}"));
+        }
+    }
+
+    #[test]
+    fn save_exchange_variants_leave_earlier_discriminants_alone() {
+        // Variant index is the first varint byte; an old peer's Goodbye
+        // must still decode as one.
+        assert_eq!(Packet::Goodbye(Goodbye {}).serialize().unwrap(), vec![10]);
+        assert_eq!(Packet::SaveOffer(SaveOffer {}).serialize().unwrap(), vec![11]);
+    }
 }

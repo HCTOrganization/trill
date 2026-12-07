@@ -1,4 +1,4 @@
-format = "UDBZ"
+format = "UDZO"
 files = ["Trill.app"]
 
 badge_icon = "Trill.app/Contents/Resources/Trill.icns"

@@ -10,6 +10,7 @@
 //! they hand the App; `view` only renders.
 
 mod backdrop;
+pub mod exchange;
 mod launch;
 mod recording;
 mod results;
@@ -303,6 +304,10 @@ pub enum Message {
     /// an [`update::Effect`] (building a playback session needs the scanners +
     /// config).
     Results(view::results::Message),
+    /// Something happened in the post-match save exchange (the opponent
+    /// answered, a save arrived, the link broke). Applied to
+    /// [`State::results`].
+    Exchange(trill_session::pvp::exchange::Event),
     /// User pressed Esc inside a session. Dismisses whichever overlay is on top
     /// (settings, disconnect confirm, or frame-delay control), if any, and arms
     /// the hold-to-quit timer — a tap never
@@ -475,6 +480,7 @@ impl State {
 
     fn update_inner(&mut self, msg: Message, config: &config::Config) -> Option<update::Effect> {
         let mapping = &config.input_mapping;
+        let mut effect = None;
         match msg {
             Message::Close => {
                 self.close_session();
@@ -506,6 +512,21 @@ impl State {
             Message::Training(m) => return update::training::update(self, m),
             Message::Results(m) => match m {
                 view::results::Message::Dismiss => self.results = None,
+                view::results::Message::ExchangeAnswer(yes) => {
+                    let exchange = self.results.as_mut().and_then(|r| r.exchange.as_mut())?;
+                    let answered = exchange.answer(yes);
+                    // A no ends it here; the answer still goes out on its
+                    // own task, which keeps the connection until it has.
+                    if !yes {
+                        self.results.as_mut()?.exchange = None;
+                    }
+                    return Some(update::Effect::Task(answered));
+                }
+                view::results::Message::ExchangeClose => {
+                    if let Some(results) = self.results.as_mut() {
+                        results.exchange = None;
+                    }
+                }
                 view::results::Message::WatchReplay => {
                     return self
                         .results
@@ -514,6 +535,21 @@ impl State {
                         .map(update::Effect::WatchReplay);
                 }
             },
+            Message::Exchange(event) => {
+                let exchange = self.results.as_mut().and_then(|r| r.exchange.as_mut())?;
+                let was_done = matches!(exchange.phase, exchange::Phase::Done(_));
+                let keep = exchange.apply(event, &config.saves_path());
+                let stored = !was_done && matches!(exchange.phase, exchange::Phase::Done(exchange::Outcome::Saved(_)));
+                if !keep {
+                    // The opponent said no or left: the panel goes away.
+                    if let Some(results) = self.results.as_mut() {
+                        results.exchange = None;
+                    }
+                }
+                if stored {
+                    return Some(update::Effect::SavesChanged);
+                }
+            }
             Message::EscPressed => {
                 // Arm hold-to-quit on the first press of a physical
                 // hold only — OS key repeat re-fires EscPressed, and
@@ -581,6 +617,14 @@ impl State {
                         let results = capture_results(session.as_ref(), self.pvp_panes.as_ref());
                         self.close_session();
                         self.results = results;
+                        // The match is over but its connection is not: the
+                        // save exchange runs on it.
+                        effect = self
+                            .results
+                            .as_mut()
+                            .and_then(|r| r.exchange.as_mut())
+                            .and_then(exchange::Exchange::start)
+                            .map(update::Effect::Task);
                     } else {
                         // Frames arrive already expanded to RGBA8; the
                         // selected effect magnifies them on the GPU at
@@ -640,7 +684,7 @@ impl State {
                 };
             }
         }
-        None
+        effect
     }
 }
 

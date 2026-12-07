@@ -22,6 +22,7 @@ use lucide_icons::Icon;
 use sweeten::widget::{column, row};
 use unic_langid::LanguageIdentifier;
 
+use crate::session::exchange::{Exchange, Outcome, Phase};
 use crate::session::results::{MatchEnd, MatchResults};
 
 /// Messages the results screen emits, wrapped as
@@ -34,6 +35,10 @@ pub enum Message {
     /// Play back the replay recorded for the match — an effect for the
     /// App (building a playback session needs the scanners + config).
     WatchReplay,
+    /// The local player's answer to the save exchange question.
+    ExchangeAnswer(bool),
+    /// Close the save exchange panel once it has reported how it went.
+    ExchangeClose,
 }
 
 /// Point size of the two score numerals — the card's centerpiece.
@@ -304,14 +309,88 @@ pub fn results_view<'a>(lang: &'a LanguageIdentifier, results: &'a MatchResults)
     );
     body = body.push(iced::widget::Space::new().height(20)).push(actions);
 
-    container(
-        container(body.width(Fill))
-            .style(widgets::panel)
-            .padding(28)
-            .width(Length::Fixed(400.0)),
-    )
-    .center(Fill)
-    .into()
+    let card = container(body.width(Fill))
+        .style(widgets::panel)
+        .padding(28)
+        .width(Length::Fixed(400.0));
+    // The save exchange question sits under the card, a panel of its own.
+    let mut page = column![card].spacing(12).align_x(Alignment::Center);
+    if let Some(exchange) = results.exchange.as_ref() {
+        page = page.push(exchange_panel(lang, exchange));
+    }
+    container(page).center(Fill).into()
+}
+
+/// The post-match "exchange save files?" panel: the question with its
+/// answers, then what it is waiting for, then how it went.
+fn exchange_panel<'a>(lang: &'a LanguageIdentifier, exchange: &'a Exchange) -> Element<'a, Message> {
+    let mut body = column![].spacing(10).align_x(Alignment::Center);
+    match &exchange.phase {
+        Phase::Asking => {
+            body = body.push(text(t!(lang, "session-exchange-question")).size(TEXT_BODY));
+            if exchange.peer_offered {
+                body = body.push(
+                    text(t!(lang, "session-exchange-peer-wants"))
+                        .size(TEXT_CAPTION)
+                        .style(widgets::success_text_style),
+                );
+            }
+            body = body.push(
+                row![
+                    button(text(t!(lang, "session-exchange-yes")))
+                        .padding(STANDARD_PADDING)
+                        .style(widgets::primary_button)
+                        .on_press(Message::ExchangeAnswer(true)),
+                    button(text(t!(lang, "session-exchange-no")))
+                        .padding(STANDARD_PADDING)
+                        .style(widgets::neutral)
+                        .on_press(Message::ExchangeAnswer(false)),
+                ]
+                .spacing(8),
+            );
+        }
+        Phase::Exchanging => {
+            // Both said yes once the opponent's offer is in: the files are
+            // crossing. Until then it is only the opponent's answer we want.
+            let line = if exchange.peer_offered {
+                t!(lang, "session-exchange-transferring")
+            } else {
+                t!(lang, "session-exchange-waiting")
+            };
+            body = body.push(text(line).size(TEXT_BODY).style(widgets::muted_text_style));
+        }
+        Phase::Done(outcome) => {
+            let (line, style): (String, fn(&iced::Theme) -> iced::widget::text::Style) = match outcome {
+                Outcome::Saved(path) => (
+                    t!(
+                        lang,
+                        "session-exchange-saved",
+                        name = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    ),
+                    widgets::success_text_style,
+                ),
+                Outcome::Failed(reason) => (
+                    t!(lang, "session-exchange-failed", reason = reason.as_str()),
+                    widgets::danger_text_style,
+                ),
+            };
+            body = body.push(text(line).size(TEXT_BODY).style(style));
+            body = body.push(
+                button(text(t!(lang, "session-exchange-ok")))
+                    .padding(STANDARD_PADDING)
+                    .style(widgets::primary_button)
+                    .on_press(Message::ExchangeClose),
+            );
+        }
+    }
+    container(body.width(Fill))
+        .style(widgets::panel)
+        .padding(20)
+        .width(Length::Fixed(400.0))
+        .into()
 }
 
 /// Progress of the timeline segment starting at `start_ms` lasting `len_ms`,

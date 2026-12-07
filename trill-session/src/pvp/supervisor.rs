@@ -218,7 +218,12 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
             // peer end at once instead of entering its reconnect path on us.
             // Best-effort: if it's lost, ordinary reconnect is the fallback.
             if matches!(trip, Trip::Cancelled) {
-                link.send_goodbye().await;
+                // Unless the host is keeping the link for the post-match
+                // save exchange: the quit it would announce is not one,
+                // and the peer would end its exchange on it.
+                if !link.is_retained() {
+                    link.send_goodbye().await;
+                }
                 break;
             }
 

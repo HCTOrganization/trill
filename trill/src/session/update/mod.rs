@@ -42,4 +42,7 @@ pub enum Effect {
     WatchReplay(std::path::PathBuf),
     /// Abandon the playing replay for the next queued one.
     SkipToQueued,
+    /// A save file was just written into the saves folder (the opponent's,
+    /// from the post-match exchange): rescan so it shows up.
+    SavesChanged,
 }

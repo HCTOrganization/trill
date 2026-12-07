@@ -113,4 +113,9 @@ pub mod derive;
 // 0xCB20: Bump that much to break support with all previous versions.
 // The bump is intentional for informing if the opponent got macro
 // enabled.
-pub const PROTOCOL_VERSION: u32 = 0xCB20;
+// 0xCB21: the control channel carries a post-match save exchange
+// (`SaveOffer` / `SaveDecline` / `SaveStart` / `SaveChunk`). The new
+// variants sit after `Goodbye`, so no discriminant moves, but a 0xCB20
+// peer would drop them as stray traffic and leave the other side's
+// offer waiting for an answer that never comes.
+pub const PROTOCOL_VERSION: u32 = 0xCB21;

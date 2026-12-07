@@ -129,6 +129,31 @@ impl Sender {
         self.send_packet(&protocol::Packet::Goodbye(protocol::Goodbye {})).await
     }
 
+    /// Offer the post-match save swap (see [`protocol::SaveOffer`]).
+    pub async fn send_save_offer(&mut self) -> std::io::Result<()> {
+        self.send_packet(&protocol::Packet::SaveOffer(protocol::SaveOffer {}))
+            .await
+    }
+    /// Turn the post-match save swap down (see [`protocol::SaveDecline`]).
+    pub async fn send_save_decline(&mut self) -> std::io::Result<()> {
+        self.send_packet(&protocol::Packet::SaveDecline(protocol::SaveDecline {}))
+            .await
+    }
+    /// Stream `compressed` (a zstd'd save) to the peer: a [`protocol::SaveStart`]
+    /// with its length, then it in [`protocol::REVEAL_CHUNK_SIZE`] chunks.
+    pub async fn send_save(&mut self, compressed: &[u8]) -> std::io::Result<()> {
+        self.send_packet(&protocol::Packet::SaveStart(protocol::SaveStart {
+            len: compressed.len() as u64,
+        }))
+        .await?;
+        for chunk in compressed.chunks(protocol::REVEAL_CHUNK_SIZE) {
+            self.send_packet(&protocol::Packet::SaveChunk(protocol::SaveChunk {
+                chunk: chunk.to_vec(),
+            }))
+            .await?;
+        }
+        Ok(())
+    }
     // EndOfRound / EndOfMatch are no longer reliable-channel packets — they
     // ride in-band as `data::wire` markers on the unreliable in-match channel
     // (see [`super::data::InMatchTx`]), so their old send helpers are gone.

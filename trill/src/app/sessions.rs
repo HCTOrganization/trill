@@ -59,6 +59,7 @@ impl App {
             }
             E::WatchReplay(path) => return self.watch_replay(path),
             E::SkipToQueued => return self.watch_next_replay(),
+            E::SavesChanged => return self.rescan_off_thread(RescanFollowup::Refresh),
         }
         self.persist_config();
         iced::Task::none()

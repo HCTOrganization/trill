@@ -265,6 +265,15 @@ pub struct Link {
     latency: Arc<std::sync::Mutex<Option<super::LatencyCounter>>>,
     health: tokio::sync::watch::Sender<LinkHealth>,
     cancel: CancellationToken,
+    /// Post-match save-exchange packets the mid-match control watch read
+    /// before the match ended. The watch is the control receiver's only
+    /// reader while the match runs, so anything it sees that isn't its
+    /// business lands here for [`next_exchange_packet`](Self::next_exchange_packet).
+    exchange_tx: tokio::sync::mpsc::UnboundedSender<trill_net_protocol::control::Packet>,
+    exchange_rx: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<trill_net_protocol::control::Packet>>,
+    /// The host is keeping this link alive past the match for the save
+    /// exchange, so the match's teardown must not announce a quit.
+    retained: AtomicBool,
 }
 
 impl Link {
@@ -285,6 +294,7 @@ impl Link {
             .map_err(|_| BringUpError::ReceiverHandoffDropped)?;
         let in_match = InMatchTx::new(parts.in_match_sender, heartbeat, cancel.clone());
         let (health, _) = tokio::sync::watch::channel(LinkHealth::Connected);
+        let (exchange_tx, exchange_rx) = tokio::sync::mpsc::unbounded_channel();
         Ok(Self {
             peer_conn: std::sync::Mutex::new(Some(parts.peer_conn)),
             in_match,
@@ -299,6 +309,9 @@ impl Link {
             latency: Arc::new(std::sync::Mutex::new(Some(super::LatencyCounter::new(5)))),
             health,
             cancel,
+            exchange_tx,
+            exchange_rx: tokio::sync::Mutex::new(exchange_rx),
+            retained: AtomicBool::new(false),
         })
     }
 
@@ -384,6 +397,12 @@ impl Link {
                 Ok(trill_net_protocol::control::Packet::Primed(_)) => {
                     self.peer_primed.store(true, Ordering::Release);
                 }
+                // The peer finished the match first and is already asking
+                // about the save swap. Park it for the exchange; it isn't
+                // ours to act on.
+                Ok(p) if is_exchange_packet(&p) => {
+                    let _ = self.exchange_tx.send(p);
+                }
                 // Any other packet — nothing else legitimately flows here
                 // mid-match, but ignore it and keep watching.
                 Ok(_) => {}
@@ -430,6 +449,64 @@ impl Link {
             Ok(Ok(())) => {}
             Ok(Err(e)) => log::debug!("goodbye send failed: {e}"),
             Err(_) => log::debug!("goodbye send timed out"),
+        }
+    }
+
+    /// Keep this link open past the match, for the post-match save
+    /// exchange. Call it before the session is torn down: the teardown
+    /// then skips its `Goodbye` (the peer would end its own exchange on
+    /// it), and the caller holds the `Arc<Link>` to keep the peer
+    /// connection alive. Dropping the last handle closes the connection,
+    /// which the peer sees as the end of the exchange.
+    pub fn retain_for_exchange(&self) {
+        self.retained.store(true, Ordering::Release);
+    }
+
+    /// Whether [`retain_for_exchange`](Self::retain_for_exchange) was called.
+    pub fn is_retained(&self) -> bool {
+        self.retained.load(Ordering::Acquire)
+    }
+
+    /// Tell the peer we want to swap saves (see [`SaveOffer`](trill_net_protocol::control::SaveOffer)).
+    pub async fn send_save_offer(&self) -> std::io::Result<()> {
+        self.control_sender.lock().await.send_save_offer().await
+    }
+
+    /// Tell the peer we don't want to swap saves.
+    pub async fn send_save_decline(&self) -> std::io::Result<()> {
+        self.control_sender.lock().await.send_save_decline().await
+    }
+
+    /// Send the peer our (already zstd'd) save.
+    pub async fn send_save(&self, compressed: &[u8]) -> std::io::Result<()> {
+        self.control_sender.lock().await.send_save(compressed).await
+    }
+
+    /// The next post-match save-exchange packet from the peer, or `None`
+    /// once the channel has closed. Packets the match's control watch
+    /// already read come first, in order; after the match's supervisor has
+    /// gone, this reads the control channel itself. One consumer at a time.
+    pub async fn next_exchange_packet(&self) -> Option<trill_net_protocol::control::Packet> {
+        let mut inbox = self.exchange_rx.lock().await;
+        tokio::select! {
+            biased;
+            parked = inbox.recv() => parked,
+            read = self.read_exchange_packet() => read,
+        }
+    }
+
+    /// Read the control channel until an exchange packet arrives. Waits
+    /// for the control receiver while the match's watch still holds it.
+    async fn read_exchange_packet(&self) -> Option<trill_net_protocol::control::Packet> {
+        let mut receiver = self.control_receiver.lock().await;
+        loop {
+            match receiver.receive().await {
+                Ok(p) if is_exchange_packet(&p) => return Some(p),
+                // Nothing else legitimately flows once the match is over.
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {}
+                Err(_) => return None,
+            }
         }
     }
 
@@ -564,6 +641,15 @@ impl Link {
             }
         }
     }
+}
+
+/// Whether `p` belongs to the post-match save exchange.
+fn is_exchange_packet(p: &trill_net_protocol::control::Packet) -> bool {
+    use trill_net_protocol::control::Packet;
+    matches!(
+        p,
+        Packet::SaveOffer(_) | Packet::SaveDecline(_) | Packet::SaveStart(_) | Packet::SaveChunk(_)
+    )
 }
 
 impl std::fmt::Debug for Link {

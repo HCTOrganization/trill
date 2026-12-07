@@ -157,6 +157,15 @@ session-results-round = ラウンド{ $number }
 session-results-draws = { $count }ラウンドが引き分けに終わりました
 session-results-watch-replay = リプレイを再生
 session-results-done = 完了
+session-exchange-question = 対戦相手とセーブデータを交換しますか？
+session-exchange-peer-wants = 対戦相手があなたとのセーブデータの交換を希望しています。
+session-exchange-yes = はい
+session-exchange-no = いいえ
+session-exchange-waiting = 相手の返答を待っています…
+session-exchange-transferring = セーブデータを交換しています…
+session-exchange-saved = 相手のセーブデータを受信しました：{ $name }
+session-exchange-failed = セーブデータの交換に失敗しました：{ $reason }
+session-exchange-ok = OK
 
 # Save view sub-tabs
 

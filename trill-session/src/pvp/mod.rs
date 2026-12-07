@@ -14,6 +14,7 @@
 //! the driver's first tick, after the host can display the session's status.
 
 mod driver;
+pub mod exchange;
 mod recording;
 mod setup;
 mod supervisor;
@@ -187,6 +188,11 @@ pub struct PvpSession {
     metrics: Arc<Metrics>,
     pub link_code: String,
     pub remote_nickname: String,
+    /// The opponent's game, which is what their save belongs to.
+    remote_game: &'static trill_gamesupport::Game,
+    /// Our own save as committed for this match, offered in the
+    /// post-match save exchange.
+    local_save: Vec<u8>,
     /// Live local frame delay — realized as the engine's present delay
     /// (how far the displayed tick trails the local input frontier). The
     /// footer slider writes it; the drive loop applies changes each frame.
@@ -330,6 +336,35 @@ impl PvpSession {
     /// Gates the post-match results screen.
     pub fn is_completed(&self) -> bool {
         self.completed.load(Ordering::Acquire)
+    }
+
+    /// The opponent's game: the one their save file is for.
+    pub fn remote_game(&self) -> &'static trill_gamesupport::Game {
+        self.remote_game
+    }
+
+    /// Open the post-match save exchange over this match's link, once the
+    /// match ran to its natural end with the peer still there. `None`
+    /// otherwise: a quit, a disconnect, or a dead link leaves nobody to ask.
+    ///
+    /// Call it before the session is closed: it marks the link as kept, so
+    /// the close does not tell the peer we quit. The returned exchange owns
+    /// the link from here on; the connection stays up until it is dropped
+    /// or cancelled.
+    pub fn start_save_exchange(
+        &self,
+    ) -> Option<(
+        Arc<exchange::SaveExchange>,
+        tokio::sync::mpsc::UnboundedReceiver<exchange::Event>,
+    )> {
+        if !self.is_completed()
+            || self.remote_disconnected()
+            || matches!(self.link.health(), trill_net::link::LinkHealth::Dead)
+        {
+            return None;
+        }
+        self.link.retain_for_exchange();
+        Some(exchange::SaveExchange::new(self.link.clone(), self.local_save.clone()))
     }
 
     /// Whether the match ended because the remote vanished mid-match —
