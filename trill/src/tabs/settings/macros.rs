@@ -9,7 +9,7 @@ use super::*;
 use sweeten::widget::{column, row};
 
 use crate::platform::input::{
-    Macro, MacroGame, MacroStep, MappedKey, Mapping, PhysicalInput, MAX_STEP_MS, MIN_STEP_MS,
+    Macro, MacroGame, MacroStep, MappedKey, Mapping, PhysicalInput, MAX_STEP_MS, MAX_TRIGGER_INPUTS, MIN_STEP_MS,
 };
 use crate::platform::macro_presets::PRESETS;
 use std::time::Instant;
@@ -47,6 +47,12 @@ pub enum MacroMessage {
     Game(MacroGame),
     /// Wait for the next key or button and use it as the trigger.
     TriggerCapture,
+    /// While capturing a trigger: an input went down. It joins the
+    /// combination being built.
+    TriggerPressed(PhysicalInput),
+    /// While capturing a trigger: an input came back up. Releasing any
+    /// input of the combination ends the capture with what was held.
+    TriggerReleased(PhysicalInput),
     TriggerCancel,
     TriggerClear,
     StepAdd,
@@ -73,6 +79,8 @@ pub struct MacroDraft {
     value: Macro,
     /// The next key or button becomes the trigger.
     capturing_trigger: bool,
+    /// Inputs pressed so far while capturing the trigger, in press order.
+    chord: Vec<PhysicalInput>,
     recording: Option<Recorder>,
 }
 
@@ -82,12 +90,13 @@ impl MacroDraft {
             index,
             value,
             capturing_trigger: false,
+            chord: Vec::new(),
             recording: None,
         }
     }
 
     fn is_valid(&self) -> bool {
-        self.value.trigger.is_some()
+        !self.value.trigger.is_empty()
             && !self.value.steps.is_empty()
             && self.value.steps.iter().all(|s| s.hold_ms >= MIN_STEP_MS)
     }
@@ -177,19 +186,6 @@ impl State {
         matches!(&self.macros, Some(MacroView::Edit(d)) if d.recording.is_some())
     }
 
-    /// Offer a captured input to the macro dialog. Returns whether it
-    /// took it as the trigger.
-    pub(super) fn macro_trigger_captured(&mut self, p: PhysicalInput) -> bool {
-        match self.macro_draft() {
-            Some(d) if d.capturing_trigger => {
-                d.capturing_trigger = false;
-                d.value.trigger = Some(p);
-                true
-            }
-            _ => false,
-        }
-    }
-
     /// Feed the held-input state to a running recording.
     pub(super) fn macro_live_input(&mut self, mapping: &Mapping) {
         if let Some(MacroView::Edit(MacroDraft {
@@ -253,16 +249,33 @@ impl State {
                 if let Some(d) = self.macro_draft() {
                     d.stop_recording(now);
                     d.capturing_trigger = true;
+                    d.chord.clear();
+                }
+            }
+            MacroMessage::TriggerPressed(p) => {
+                if let Some(d) = self.macro_draft().filter(|d| d.capturing_trigger) {
+                    if !d.chord.iter().any(|c| input::same_source(c, &p)) && d.chord.len() < MAX_TRIGGER_INPUTS {
+                        d.chord.push(p);
+                    }
+                }
+            }
+            MacroMessage::TriggerReleased(p) => {
+                if let Some(d) = self.macro_draft().filter(|d| d.capturing_trigger) {
+                    if d.chord.iter().any(|c| input::same_source(c, &p)) {
+                        d.value.trigger = std::mem::take(&mut d.chord);
+                        d.capturing_trigger = false;
+                    }
                 }
             }
             MacroMessage::TriggerCancel => {
                 if let Some(d) = self.macro_draft() {
                     d.capturing_trigger = false;
+                    d.chord.clear();
                 }
             }
             MacroMessage::TriggerClear => {
                 if let Some(d) = self.macro_draft() {
-                    d.value.trigger = None;
+                    d.value.trigger.clear();
                 }
             }
             MacroMessage::StepAdd => {
@@ -425,11 +438,11 @@ fn macro_list<'a>(lang: &'a LanguageIdentifier, mapping: &'a Mapping) -> Element
         );
     }
     for (i, m) in mapping.macros.iter().enumerate() {
-        let trigger = m
-            .trigger
-            .as_ref()
-            .map(|p| input::describe(lang, p).1)
-            .unwrap_or_else(|| t!(lang, "settings-macro-trigger-none"));
+        let trigger = if m.trigger.is_empty() {
+            t!(lang, "settings-macro-trigger-none")
+        } else {
+            input::describe_chord(lang, &m.trigger)
+        };
         let summary = format!(
             "{trigger}  ·  {}  ·  {}",
             game_label(lang, m.game),
@@ -547,10 +560,15 @@ fn macro_editor<'a>(lang: &'a LanguageIdentifier, draft: &'a MacroDraft, can_rec
     );
 
     let trigger_ctrl: Element<'a, Message> = if draft.capturing_trigger {
+        // Shows the combination as it is built; letting go of a key
+        // finishes it.
+        let prompt = if draft.chord.is_empty() {
+            t!(lang, "settings-macro-press-combo")
+        } else {
+            format!("{} …", input::describe_chord(lang, &draft.chord))
+        };
         row![
-            text(t!(lang, "settings-input-press-key"))
-                .size(TEXT_BODY)
-                .style(widgets::primary_text_style),
+            text(prompt).size(TEXT_BODY).style(widgets::primary_text_style),
             widgets::icon_button(
                 Icon::X,
                 t!(lang, "save-action-cancel"),
@@ -563,13 +581,13 @@ fn macro_editor<'a>(lang: &'a LanguageIdentifier, draft: &'a MacroDraft, can_rec
         .into()
     } else {
         let mut r = row![].spacing(8).align_y(Alignment::Center);
-        r = match draft.value.trigger.as_ref() {
-            Some(p) => r.push(text(input::describe(lang, p).1).size(TEXT_BODY)),
-            None => r.push(
+        r = match draft.value.trigger.as_slice() {
+            [] => r.push(
                 text(t!(lang, "settings-macro-trigger-none"))
                     .size(TEXT_BODY)
                     .style(widgets::muted_text_style),
             ),
+            chord => r.push(text(input::describe_chord(lang, chord)).size(TEXT_BODY)),
         };
         r = r.push(widgets::icon_button(
             Icon::Keyboard,
@@ -577,7 +595,7 @@ fn macro_editor<'a>(lang: &'a LanguageIdentifier, draft: &'a MacroDraft, can_rec
             msg(MacroMessage::TriggerCapture),
             STANDARD_PADDING,
         ));
-        if draft.value.trigger.is_some() {
+        if !draft.value.trigger.is_empty() {
             r = r.push(widgets::icon_button(
                 Icon::X,
                 t!(lang, "settings-macro-trigger-clear"),

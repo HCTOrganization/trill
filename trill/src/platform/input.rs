@@ -499,9 +499,19 @@ impl Mapping {
     /// console's input, so check it separately via
     /// [`Self::speed_up_held`].
     pub fn to_joyflags(&self, state: &HeldState) -> u32 {
+        self.to_joyflags_without(state, &[])
+    }
+
+    /// [`Self::to_joyflags`], ignoring the inputs in `skip`: the inputs of
+    /// a held combination trigger, so its keys don't also press the
+    /// console keys they're bound to.
+    pub fn to_joyflags_without(&self, state: &HeldState, skip: &[PhysicalInput]) -> u32 {
         use trill_session::keys;
         let bit_if = |slot: &Vec<PhysicalInput>, bit: u32| -> u32 {
-            if slot.iter().any(|p| state.is_active(p)) {
+            if slot
+                .iter()
+                .any(|p| state.is_active(p) && !skip.iter().any(|s| same_source(s, p)))
+            {
                 bit
             } else {
                 0
@@ -540,7 +550,7 @@ impl Mapping {
         let macro_plays = self
             .macros
             .iter()
-            .any(|m| m.trigger.is_some() && !m.steps.is_empty() && m.game.applies_to(family));
+            .any(|m| !m.trigger.is_empty() && !m.steps.is_empty() && m.game.applies_to(family));
         macro_plays || (self.y_as_b_left && !is_ds_family(family))
     }
 
@@ -708,6 +718,20 @@ impl HeldState {
         self.gamepads.remove(&id);
     }
 
+    /// Whether every input of a trigger combination is held. A modifier
+    /// key matches either side, so a trigger recorded as Left Ctrl + D
+    /// also fires with Right Ctrl + D. An empty combination never is.
+    pub fn chord_active(&self, chord: &[PhysicalInput]) -> bool {
+        !chord.is_empty()
+            && chord.iter().all(|p| match p {
+                PhysicalInput::Key(KeyPhysical(Physical::Code(c))) => match other_side(*c) {
+                    Some(twin) => self.keys.contains(&Physical::Code(*c)) || self.keys.contains(&Physical::Code(twin)),
+                    None => self.is_active(p),
+                },
+                _ => self.is_active(p),
+            })
+    }
+
     pub fn is_active(&self, p: &PhysicalInput) -> bool {
         match p {
             PhysicalInput::Key(c) => self.keys.contains(&c.0),
@@ -722,6 +746,53 @@ impl HeldState {
             }),
         }
     }
+}
+
+/// The same modifier on the other side of the keyboard.
+fn other_side(c: Code) -> Option<Code> {
+    Some(match c {
+        Code::ControlLeft => Code::ControlRight,
+        Code::ControlRight => Code::ControlLeft,
+        Code::ShiftLeft => Code::ShiftRight,
+        Code::ShiftRight => Code::ShiftLeft,
+        Code::AltLeft => Code::AltRight,
+        Code::AltRight => Code::AltLeft,
+        Code::SuperLeft => Code::SuperRight,
+        Code::SuperRight => Code::SuperLeft,
+        _ => return None,
+    })
+}
+
+/// Whether two inputs come from the same physical source: equal, the
+/// same modifier on either side, or the same analog axis in either
+/// direction.
+pub fn same_source(a: &PhysicalInput, b: &PhysicalInput) -> bool {
+    match (a, b) {
+        (PhysicalInput::Key(KeyPhysical(Physical::Code(x))), PhysicalInput::Key(KeyPhysical(Physical::Code(y)))) => {
+            x == y || other_side(*x) == Some(*y)
+        }
+        (PhysicalInput::Axis { axis: x, .. }, PhysicalInput::Axis { axis: y, .. }) => x == y,
+        _ => a == b,
+    }
+}
+
+/// A trigger combination for display, e.g. `Ctrl + KeyD` or
+/// `West + D-Pad Up`. Modifiers read as their plain names.
+pub fn describe_chord(lang: &unic_langid::LanguageIdentifier, chord: &[PhysicalInput]) -> String {
+    chord
+        .iter()
+        .map(|p| match p {
+            PhysicalInput::Key(KeyPhysical(Physical::Code(c))) => match c {
+                Code::ControlLeft | Code::ControlRight => "Ctrl".to_string(),
+                Code::ShiftLeft | Code::ShiftRight => "Shift".to_string(),
+                Code::AltLeft | Code::AltRight => "Alt".to_string(),
+                Code::SuperLeft | Code::SuperRight => "Super".to_string(),
+                _ => describe(lang, p).1,
+            },
+            _ => describe(lang, p).1,
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
 }
 
 /// What kind of physical source produced a binding. Used by the
@@ -841,14 +912,35 @@ impl MacroStep {
     }
 }
 
+/// Most inputs one trigger combination may have.
+pub const MAX_TRIGGER_INPUTS: usize = 4;
+
+/// Reads a macro trigger written either as a combination (a list) or by
+/// an older build as a single input or `null`.
+fn de_trigger<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<PhysicalInput>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Repr {
+        Many(Vec<PhysicalInput>),
+        One(PhysicalInput),
+    }
+    Ok(match Option::<Repr>::deserialize(d)? {
+        None => Vec::new(),
+        Some(Repr::One(p)) => vec![p],
+        Some(Repr::Many(v)) => v,
+    })
+}
+
 /// A user-defined key sequence started by pressing `trigger`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Macro {
     pub name: String,
-    /// The keyboard key or gamepad input that starts the macro. A
-    /// macro without one never plays.
-    pub trigger: Option<PhysicalInput>,
+    /// The inputs that start the macro when all are held together: one
+    /// key or button, or a combination such as Ctrl + D or X + Up. A
+    /// macro without any never plays.
+    #[serde(deserialize_with = "de_trigger")]
+    pub trigger: Vec<PhysicalInput>,
     pub game: MacroGame,
     pub steps: Vec<MacroStep>,
 }
@@ -881,6 +973,9 @@ pub struct MacroPlayer {
     running: Vec<(usize, std::time::Instant)>,
     /// Whether each macro's trigger was held at the last update.
     was_down: Vec<bool>,
+    /// Inputs of the combination triggers held right now; see
+    /// [`Self::suppressed`].
+    suppressed: Vec<PhysicalInput>,
 }
 
 impl MacroPlayer {
@@ -890,15 +985,28 @@ impl MacroPlayer {
         !self.running.is_empty()
     }
 
+    /// Inputs that make up a fully held combination trigger, as of the
+    /// last [`Self::update`]. The caller leaves them out of the player's
+    /// own input so X + Up starts the macro without also pressing Up.
+    /// Single-input triggers are not included: they keep whatever
+    /// console key they are also bound to, as before.
+    pub fn suppressed(&self) -> &[PhysicalInput] {
+        &self.suppressed
+    }
+
     /// Advance to `now`. `family` is the active game's family id, or
     /// `None` when no game is running (nothing starts then). Returns
     /// the joyflags to OR into the player's own input.
     pub fn update(&mut self, macros: &[Macro], held: &HeldState, family: Option<&str>, now: std::time::Instant) -> u32 {
         self.was_down.resize(macros.len(), false);
         self.running.retain(|(i, _)| *i < macros.len());
+        self.suppressed.clear();
         for (i, m) in macros.iter().enumerate() {
-            let down = m.trigger.as_ref().is_some_and(|t| held.is_active(t));
+            let down = held.chord_active(&m.trigger);
             let applies = family.is_some_and(|f| m.game.applies_to(f));
+            if down && applies && m.trigger.len() > 1 {
+                self.suppressed.extend(m.trigger.iter().copied());
+            }
             if down && !self.was_down[i] && applies && !m.steps.is_empty() {
                 // Pressing again restarts the macro from the top.
                 self.running.retain(|(j, _)| *j != i);
@@ -933,7 +1041,7 @@ mod tests {
     fn sample() -> Macro {
         Macro {
             name: "AB".into(),
-            trigger: Some(key_f()),
+            trigger: vec![key_f()],
             game: MacroGame::Exe6,
             steps: vec![
                 MacroStep {
@@ -1047,9 +1155,47 @@ mod tests {
         assert!(mapping.macros_active("bn6"));
         assert!(!mapping.macros_active("exe5"));
         // A macro without a trigger can never play.
-        m.trigger = None;
+        m.trigger = Vec::new();
         mapping.macros = vec![m];
         assert!(!mapping.macros_active("exe6"));
+    }
+
+    #[test]
+    fn combination_trigger_needs_every_input_and_hides_them() {
+        use trill_session::keys;
+        let mut m = sample();
+        m.trigger = vec![
+            PhysicalInput::Key(KeyPhysical(Physical::Code(Code::ControlLeft))),
+            PhysicalInput::Key(KeyPhysical(Physical::Code(Code::ArrowUp))),
+        ];
+        let mut mapping = Mapping::default();
+        mapping.macros = vec![m];
+        let mut held = HeldState::default();
+        let mut player = MacroPlayer::default();
+        let t0 = Instant::now();
+
+        // Up alone is the console's Up, and starts nothing.
+        held.set_key(Physical::Code(Code::ArrowUp), true);
+        assert_eq!(player.update(&mapping.macros, &held, Some("exe6"), t0), 0);
+        assert_eq!(mapping.to_joyflags_without(&held, player.suppressed()), keys::UP);
+
+        // Right Ctrl completes the combination recorded with Left Ctrl.
+        held.set_key(Physical::Code(Code::ControlRight), true);
+        assert_eq!(
+            player.update(&mapping.macros, &held, Some("exe6"), t0),
+            keys::A | keys::B
+        );
+        assert_eq!(mapping.to_joyflags_without(&held, player.suppressed()), 0);
+    }
+
+    #[test]
+    fn old_single_input_triggers_still_load() {
+        let one: Macro = serde_json::from_str(r#"{"trigger":{"kind":"key","value":"KeyF"}}"#).unwrap();
+        assert_eq!(one.trigger, vec![key_f()]);
+        let none: Macro = serde_json::from_str(r#"{"trigger":null}"#).unwrap();
+        assert!(none.trigger.is_empty());
+        let missing: Macro = serde_json::from_str("{}").unwrap();
+        assert!(missing.trigger.is_empty());
     }
 
     #[test]

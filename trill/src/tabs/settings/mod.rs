@@ -413,9 +413,6 @@ impl State {
                 None
             }
             Message::BindingCaptured(p) => {
-                if self.macro_trigger_captured(p) {
-                    return None;
-                }
                 let target = self.capture_target.take()?;
                 Some(ConfigChange::AddInputBinding(target, p))
             }
@@ -543,12 +540,19 @@ pub fn view<'a>(
     // A macro dialog left open from before a PvP match is hidden, so it
     // must not capture input either.
     let macro_dialog_live = !pvp_active;
-    let capturing = state.capture_target.is_some() || (macro_dialog_live && state.is_capturing_macro_trigger());
+    let capturing = state.capture_target.is_some();
+    let macro_trigger = macro_dialog_live && state.is_capturing_macro_trigger();
     if capturing
+        || macro_trigger
         || (macro_dialog_live && state.is_recording_macro())
         || (state.active_tab == SettingsTab::Input && session_held.is_none())
     {
         crate::platform::input_capture::InputCapture::new(root, move |input| {
+            if macro_trigger {
+                // A macro trigger may be a combination: every press joins
+                // it and the first release of one of its inputs ends it.
+                return trigger_capture(input).map(Message::Macro);
+            }
             if capturing {
                 let captured = match input {
                     crate::platform::input_capture::Input::Keyboard(iced::keyboard::Event::KeyPressed {
@@ -584,6 +588,48 @@ pub fn view<'a>(
         .into()
     } else {
         root.into()
+    }
+}
+
+/// Turn one raw input into a step of the macro trigger capture: a
+/// press of a key, button, or stick past the threshold, or the release
+/// of one (a stick back inside the threshold counts as released).
+fn trigger_capture(input: crate::platform::input_capture::Input<'_>) -> Option<MacroMessage> {
+    use crate::platform::input_capture::Input;
+    use gamepad_facade::EventKind;
+    let key = |k: &iced::keyboard::key::Physical| input::PhysicalInput::Key(input::KeyPhysical(*k));
+    match input {
+        Input::Keyboard(iced::keyboard::Event::KeyPressed { physical_key, .. }) => {
+            Some(MacroMessage::TriggerPressed(key(physical_key)))
+        }
+        Input::Keyboard(iced::keyboard::Event::KeyReleased { physical_key, .. }) => {
+            Some(MacroMessage::TriggerReleased(key(physical_key)))
+        }
+        Input::Keyboard(_) => None,
+        Input::Gamepad(ev) => match ev.kind {
+            EventKind::ButtonDown(b) => Some(MacroMessage::TriggerPressed(input::PhysicalInput::Button(
+                input::GamepadButton::from_gamepad(b),
+            ))),
+            EventKind::ButtonUp(b) => Some(MacroMessage::TriggerReleased(input::PhysicalInput::Button(
+                input::GamepadButton::from_gamepad(b),
+            ))),
+            EventKind::AxisMotion { axis, value } => {
+                let p = input::PhysicalInput::Axis {
+                    axis: input::GamepadAxis::from_gamepad(axis),
+                    dir: if value > 0.0 {
+                        input::AxisDir::Positive
+                    } else {
+                        input::AxisDir::Negative
+                    },
+                };
+                Some(if value.abs() > input::AXIS_THRESHOLD {
+                    MacroMessage::TriggerPressed(p)
+                } else {
+                    MacroMessage::TriggerReleased(p)
+                })
+            }
+            _ => None,
+        },
     }
 }
 

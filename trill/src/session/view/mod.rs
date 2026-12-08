@@ -204,11 +204,8 @@ fn main_frame_alignment(view: crate::config::OpponentView) -> (iced::alignment::
 /// comment on `drawer_slot` below; always `[None, None]` outside PvP.
 fn emulator_body<'a>(ctx: Ctx<'a>, frame: Element<'a, Message>, slots: [Option<f32>; 2]) -> Element<'a, Message> {
     let frame_container = container(frame).center(Fill);
-    let backdrop: Element<'a, Message> = crate::session::backdrop::view(
-        ctx.state.backdrop.clone(),
-        ctx.border_preference,
-        ctx.border_image_path,
-    );
+    let backdrop: Element<'a, Message> =
+        crate::session::backdrop::view(ctx.state.backdrop.clone(), ctx.border_preference, ctx.border_image_path);
 
     // Left/right drawer SLOTS for PvP. The panes themselves render
     // as overlay layers in [`view`] (`setup_drawers_overlay`) so

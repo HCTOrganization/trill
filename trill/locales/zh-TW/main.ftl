@@ -344,6 +344,7 @@ settings-macro-trigger = 觸發鍵
 settings-macro-trigger-none = 未設定
 settings-macro-trigger-set = 設定觸發鍵
 settings-macro-trigger-clear = 清除觸發鍵
+settings-macro-press-combo = 按下按鍵或組合鍵（如 Ctrl+D、X+↑），放開即完成…
 settings-macro-game = 適用遊戲
 settings-macro-game-all = 所有遊戲
 settings-macro-timeline = 時間軸

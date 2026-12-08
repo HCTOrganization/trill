@@ -75,7 +75,7 @@ impl Preset {
         }
         Macro {
             name: self.display_name(ja).to_string(),
-            trigger: None,
+            trigger: Vec::new(),
             game: self.game,
             steps,
         }
@@ -211,7 +211,7 @@ mod tests {
     fn every_preset_is_playable_and_describable() {
         for p in PRESETS {
             let m = p.to_macro(false);
-            assert!(m.trigger.is_none());
+            assert!(m.trigger.is_empty());
             assert!(m.steps.len() > p.inputs.len(), "{}", p.name);
             assert!(m.steps.iter().all(|s| s.keys.contains(&CHIP_KEY)), "{}", p.name);
             assert!(!p.describe().contains('?'), "{}", p.name);

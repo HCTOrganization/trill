@@ -338,6 +338,7 @@ settings-macro-trigger = トリガー
 settings-macro-trigger-none = 未設定
 settings-macro-trigger-set = トリガーを設定
 settings-macro-trigger-clear = トリガーを解除
+settings-macro-press-combo = キーまたは組み合わせ（例：Ctrl+D、X+↑）を押し、離すと確定します…
 settings-macro-game = 対象ゲーム
 settings-macro-game-all = すべてのゲーム
 settings-macro-timeline = タイムライン
