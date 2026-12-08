@@ -315,7 +315,9 @@ fn cell_view<'a>(cell: Cell, command: bool, cursor: bool, lang: &LanguageIdentif
         text(label)
             .size(TEXT_BODY)
             .width(Length::Fill)
-            .align_x(iced::alignment::Horizontal::Center),
+            .height(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center),
     )
     .padding(0)
     .width(width)
