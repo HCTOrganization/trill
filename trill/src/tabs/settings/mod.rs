@@ -432,6 +432,8 @@ impl State {
     }
 }
 
+/// `pvp_active`: a PvP match is running, so the macro dialog is locked.
+///
 /// `session_held`: inside the in-session settings modal, the session's
 /// live held-state — its own `InputCapture` wrapper + vblank-paced pump
 /// already see every key/button, so the Input pane's binding highlight
@@ -444,6 +446,7 @@ pub fn view<'a>(
     state: &'a State,
     updater_status: crate::updater::Status,
     session_held: Option<&'a input::HeldState>,
+    pvp_active: bool,
 ) -> Element<'a, Message> {
     let active = state.active_tab;
     // Vertical tab strip on the left; selected pane on the right.
@@ -485,7 +488,7 @@ pub fn view<'a>(
         SettingsTab::General => settings_general(lang, config, state),
         SettingsTab::Graphics => settings_graphics(lang, config),
         SettingsTab::Audio => settings_audio(lang, config),
-        SettingsTab::Input => settings_input(lang, config, state, session_held.unwrap_or(&state.held)),
+        SettingsTab::Input => settings_input(lang, config, state, session_held.unwrap_or(&state.held), pvp_active),
         SettingsTab::Netplay => settings_netplay(lang, config),
         SettingsTab::About => settings_about(lang, config, &state.about, updater_status),
         // The status arg is consumed by About's call here; iced
@@ -521,7 +524,9 @@ pub fn view<'a>(
     // The macro dialog floats over the whole pane. Recording needs the
     // pane's own input capture, which the in-session modal does without.
     let root: Element<'a, Message> = match macro_modal(lang, config, state, session_held.is_none()) {
-        Some(modal) if active == SettingsTab::Input => iced::widget::stack![Element::from(root), modal].into(),
+        Some(modal) if active == SettingsTab::Input && !pvp_active => {
+            iced::widget::stack![Element::from(root), modal].into()
+        }
         _ => root.into(),
     };
 
@@ -535,8 +540,14 @@ pub fn view<'a>(
     // so the binding chips light up while their key is down. In a
     // session the outer session wrapper already tracks held state, so
     // no wrapper here (see `session_held` on [`view`]).
-    let capturing = state.capture_target.is_some() || state.is_capturing_macro_trigger();
-    if capturing || state.is_recording_macro() || (state.active_tab == SettingsTab::Input && session_held.is_none()) {
+    // A macro dialog left open from before a PvP match is hidden, so it
+    // must not capture input either.
+    let macro_dialog_live = !pvp_active;
+    let capturing = state.capture_target.is_some() || (macro_dialog_live && state.is_capturing_macro_trigger());
+    if capturing
+        || (macro_dialog_live && state.is_recording_macro())
+        || (state.active_tab == SettingsTab::Input && session_held.is_none())
+    {
         crate::platform::input_capture::InputCapture::new(root, move |input| {
             if capturing {
                 let captured = match input {

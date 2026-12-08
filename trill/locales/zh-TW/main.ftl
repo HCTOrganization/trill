@@ -336,6 +336,7 @@ settings-macros-empty = 還沒有巨集。新增一個，按下觸發鍵即可�
 settings-macros-add = 新增巨集
 settings-macros-presets = 從預設新增
 settings-macros-presets-hint = 指令代碼取自 Command Codes 列表。觸發時晶片鍵會按住並依序輸入指令；選好後請設定觸發鍵。時序可在編輯器中調整。
+settings-macros-locked-pvp = 對戰中無法變更巨集。
 settings-macros-edit = 編輯巨集
 settings-macros-remove = 刪除巨集
 settings-macro-name = 名稱

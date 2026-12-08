@@ -330,6 +330,7 @@ settings-macros-empty = マクロはまだありません。追加すると、�
 settings-macros-add = マクロを追加
 settings-macros-presets = プリセットから追加
 settings-macros-presets-hint = コマンドコード一覧に基づくプリセットです。チップキーを押し続けたままコマンドを順に入力します。選択後にトリガーを設定してください。タイミングはエディタで調整できます。
+settings-macros-locked-pvp = 対戦中はマクロを変更できません。
 settings-macros-edit = マクロを編集
 settings-macros-remove = マクロを削除
 settings-macro-name = 名前

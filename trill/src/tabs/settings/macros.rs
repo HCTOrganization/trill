@@ -17,6 +17,8 @@ use std::time::Instant;
 /// Width of the dialog card. The in-session settings panel's body is
 /// about 660px wide, so this fits there too.
 const CARD_WIDTH: f32 = 520.0;
+/// Tallest the editor card grows on a large window.
+const EDITOR_MAX_HEIGHT: f32 = 640.0;
 
 /// Messages of the macro dialog.
 #[derive(Debug, Clone)]
@@ -318,15 +320,28 @@ fn msg(m: MacroMessage) -> Message {
     Message::Macro(m)
 }
 
-/// The single button in the Input pane that opens the dialog.
-pub(super) fn macros_button<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
-    widgets::labeled_icon_button(
+/// The single button in the Input pane that opens the dialog. Disabled
+/// during a PvP match: the lobby already told the opponent whether this
+/// side plays with macros, so they can't change mid-match.
+pub(super) fn macros_button<'a>(lang: &'a LanguageIdentifier, pvp_active: bool) -> Element<'a, Message> {
+    let btn = widgets::labeled_icon_button_maybe(
         Icon::Zap,
         t!(lang, "settings-input-macros"),
-        msg(MacroMessage::Open),
+        (!pvp_active).then(|| msg(MacroMessage::Open)),
         STANDARD_PADDING,
         widgets::neutral,
-    )
+    );
+    if pvp_active {
+        iced::widget::tooltip(
+            btn,
+            widgets::tooltip_bubble(t!(lang, "settings-macros-locked-pvp")),
+            iced::widget::tooltip::Position::Top,
+        )
+        .gap(4)
+        .into()
+    } else {
+        btn
+    }
 }
 
 /// Face label for a key in a step's key toggles.
@@ -373,10 +388,15 @@ pub(super) fn macro_modal<'a>(
         MacroView::Presets => preset_list(lang),
         MacroView::Edit(draft) => macro_editor(lang, draft, can_record),
     };
-    let card = container(panel)
+    let mut card = container(panel)
         .width(Length::Fixed(CARD_WIDTH))
         .padding(16)
         .style(widgets::panel);
+    // The editor scrolls its form, so it takes the height it is given,
+    // up to a comfortable size, and never runs off a small window.
+    if matches!(state.macros, Some(MacroView::Edit(_))) {
+        card = card.height(Length::Fill).max_height(EDITOR_MAX_HEIGHT);
+    }
     Some(widgets::modal_layer(
         card.into(),
         0.45,
@@ -691,14 +711,10 @@ fn macro_editor<'a>(lang: &'a LanguageIdentifier, draft: &'a MacroDraft, can_rec
         STANDARD_PADDING,
         widgets::primary_button,
     );
-    let footer = row![
-        text(if valid {
-            String::new()
-        } else {
-            t!(lang, "settings-macro-invalid")
-        })
-        .size(TEXT_CAPTION)
-        .style(widgets::muted_text_style),
+    // Cancel and Save sit in the header, on the right, so they stay on
+    // screen however small the window is; the form below scrolls.
+    let header = row![
+        text(title).size(style::TEXT_HEADING),
         horizontal_space(),
         widgets::labeled_icon_button(
             Icon::X,
@@ -711,17 +727,27 @@ fn macro_editor<'a>(lang: &'a LanguageIdentifier, draft: &'a MacroDraft, can_rec
     ]
     .spacing(8)
     .align_y(Alignment::Center);
+    let mut head = column![header].spacing(4);
+    if !valid {
+        head = head.push(
+            text(t!(lang, "settings-macro-invalid"))
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style),
+        );
+    }
+
+    let form = column![name, trigger, game, timeline_header, steps, total]
+        .spacing(10)
+        // Room for the scrollbar beside the content.
+        .padding(iced::Padding {
+            right: 12.0,
+            ..Default::default()
+        });
 
     column![
-        dialog_header(title, msg(MacroMessage::Back), t!(lang, "save-action-cancel")),
-        name,
-        trigger,
-        game,
-        timeline_header,
-        container(scrollable(steps).style(widgets::chunky_scrollable)).max_height(240.0),
-        total,
-        footer,
+        head,
+        scrollable(form).style(widgets::chunky_scrollable).height(Length::Fill),
     ]
-    .spacing(10)
+    .spacing(12)
     .into()
 }

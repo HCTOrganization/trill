@@ -14,6 +14,7 @@ pub(super) fn settings_input<'a>(
     config: &'a config::Config,
     state: &'a State,
     held: &input::HeldState,
+    pvp_active: bool,
 ) -> Element<'a, Message> {
     let mapping = &config.input_mapping;
     // A console key lights up while any of its bindings is physically
@@ -275,7 +276,7 @@ pub(super) fn settings_input<'a>(
     let below = row![
         speed,
         mic,
-        super::macros::macros_button(lang),
+        super::macros::macros_button(lang, pvp_active),
         horizontal_space(),
         reset
     ]

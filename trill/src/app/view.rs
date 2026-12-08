@@ -109,6 +109,7 @@ impl App {
                     &self.settings,
                     self.updater.status_blocking(),
                     Some(&self.session.input_held),
+                    self.session.active_as::<session::pvp::PvpSession>().is_some(),
                 )
                 .map(Message::Settings);
                 // Top header row carrying the X close button. The
@@ -304,10 +305,15 @@ impl App {
                     !self.library_scanned,
                 )
                 .map(Message::Patches),
-            Tab::Settings => {
-                tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
-                    .map(Message::Settings)
-            }
+            Tab::Settings => tabs::settings::view(
+                lang,
+                &self.config,
+                &self.settings,
+                self.updater.status_blocking(),
+                None,
+                self.session.active_as::<session::pvp::PvpSession>().is_some(),
+            )
+            .map(Message::Settings),
         };
 
         // Body content rides on the drawn cyberworld backdrop (the
@@ -390,7 +396,8 @@ fn removed_language_notice<'a>() -> Element<'a, Message> {
     use iced::widget::{button, text};
     let title = text("Thank you for your previous customs of Trill.").size(TEXT_BODY + 4.0);
     let body = text("Since v5.2.0, it no longer services users that don't speak East-Asian languages.");
-    let hint = text("You can consider to switch back to your green low-poly Sphynx cat.").style(widgets::muted_text_style);
+    let hint =
+        text("You can consider to switch back to your green low-poly Sphynx cat.").style(widgets::muted_text_style);
     let ok = button(text("I understand"))
         .padding(STANDARD_PADDING)
         .style(widgets::primary_button)
