@@ -1,9 +1,9 @@
-name = ROCKMAN EXE 3
+name = 洛克人EXE3（日文版）
 short = EXE3
-variant-0 = ROCKMAN EXE 3
-variant-1 = ROCKMAN EXE 3 BLACK
-variant-0-short = WHITE
-variant-1-short = BLACK
+variant-0 = 洛克人EXE3（日文版）
+variant-1 = 洛克人EXE3 BLACK（日文版）
+variant-0-short = 白
+variant-1-short = 黑
 match-type-0-0 = 一局
 match-type-0-1 = 羽量級
 match-type-0-2 = 輕量級

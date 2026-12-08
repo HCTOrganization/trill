@@ -1,0 +1,9 @@
+name = 록맨 에그제 2 (일본판)
+short = EXE2
+variant-0 = 록맨 에그제 2 (일본판)
+match-type-0-0 = 단판전
+save-hub = 사이토 스타일
+save-guts = 거츠
+save-custom = 커스텀
+save-team = 브라더
+save-shield = 실드

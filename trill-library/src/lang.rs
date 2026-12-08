@@ -12,7 +12,7 @@
 pub const FALLBACK_LANG: unic_langid::LanguageIdentifier = unic_langid::langid!("en-US");
 
 /// Locale the app's own strings fall back to, and the default UI
-/// language. `locales/` ships Chinese and Japanese only, so an
+/// language. `locales/` ships Chinese, Japanese and Korean only, so an
 /// untranslated key and a stored choice this build no longer ships both
 /// land here.
 pub const UI_FALLBACK_LANG: unic_langid::LanguageIdentifier = unic_langid::langid!("zh-CN");
@@ -22,6 +22,7 @@ pub const SUPPORTED_LANGS: &[unic_langid::LanguageIdentifier] = &[
     unic_langid::langid!("ja-JP"),
     unic_langid::langid!("zh-CN"),
     unic_langid::langid!("zh-TW"),
+    unic_langid::langid!("ko-KR"),
 ];
 
 /// Locale a stored choice migrates to when this build no longer ships

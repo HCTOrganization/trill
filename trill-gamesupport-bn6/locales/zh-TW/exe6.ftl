@@ -1,9 +1,9 @@
-name = ROCKMAN EXE 6
+name = 洛克人EXE6（日文版）
 short = EXE6
-variant-0 = ROCKMAN EXE 6 CYBEAST GREGAR
-variant-1 = ROCKMAN EXE 6 CYBEAST FALZAR
-variant-0-short = GREGAR
-variant-1-short = FALZAR
+variant-0 = 洛克人EXE6 電腦獸庫雷卡（日文版）
+variant-1 = 洛克人EXE6 電腦獸法爾沙（日文版）
+variant-0-short = 庫雷卡
+variant-1-short = 法爾沙
 match-type-0-0 = 一局
 match-type-1-0 = 三局
 match-type-2-0 = 隨機

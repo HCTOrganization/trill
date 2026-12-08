@@ -1,0 +1,10 @@
+name = 록맨 에그제 5 (일본판)
+short = EXE5
+variant-0 = 록맨 에그제 5 팀 오브 블루스 (일본판)
+variant-1 = 록맨 에그제 5 팀 오브 커넬 (일본판)
+variant-0-short = 블루스
+variant-1-short = 커넬
+match-type-0-0 = 단판전
+match-type-1-0 = 3판 2선
+save-dark = 완전한 악
+save-light = 선

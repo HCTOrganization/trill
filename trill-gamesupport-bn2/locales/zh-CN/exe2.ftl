@@ -1,6 +1,6 @@
-name = ROCKMAN EXE 2
+name = 洛克人EXE2（日文版）
 short = EXE2
-variant-0 = ROCKMAN EXE 2
+variant-0 = 洛克人EXE2（日文版）
 match-type-0-0 = 一局
 save-hub = 彩斗/一般
 save-guts = 气力

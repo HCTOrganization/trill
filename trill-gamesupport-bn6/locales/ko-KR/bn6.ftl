@@ -1,0 +1,9 @@
+name = 록맨 에그제 6 (영어판)
+short = BN6
+variant-0 = 록맨 에그제 6 전뇌수 그레이거 (영어판)
+variant-1 = 록맨 에그제 6 전뇌수 파르저 (영어판)
+variant-0-short = 그레이거
+variant-1-short = 파르저
+match-type-0-0 = 단판전
+match-type-1-0 = 3판 2선
+match-type-2-0 = 무작위

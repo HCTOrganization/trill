@@ -1,9 +1,9 @@
-name = ROCKMAN EXE 4
+name = 洛克人EXE4（日文版）
 short = EXE4
-variant-0 = ROCKMAN EXE 4 RED SUN
-variant-1 = ROCKMAN EXE 4 BLUE MOON
-variant-0-short = RED SUN
-variant-1-short = BLUE MOON
+variant-0 = 洛克人EXE4 红日锦标赛（日文版）
+variant-1 = 洛克人EXE4 蓝月锦标赛（日文版）
+variant-0-short = 红日
+variant-1-short = 蓝月
 match-type-0-0 = 一局
 match-type-0-1 = 一局（锦标赛视觉效果）
 match-type-1-0 = 三局

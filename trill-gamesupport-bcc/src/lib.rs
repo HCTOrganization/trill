@@ -108,6 +108,7 @@ macro_rules! family_translations {
             ("ja-JP", include_str!(concat!("../locales/ja-JP/", $fam, ".ftl"))),
             ("zh-CN", include_str!(concat!("../locales/zh-CN/", $fam, ".ftl"))),
             ("zh-TW", include_str!(concat!("../locales/zh-TW/", $fam, ".ftl"))),
+            ("ko-KR", include_str!(concat!("../locales/ko-KR/", $fam, ".ftl"))),
         ]
     };
 }

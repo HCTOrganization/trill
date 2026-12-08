@@ -8,7 +8,7 @@ use fluent_templates::Loader;
 pub use crate::{t, t_opt};
 
 /// The locale set is the library's, shared with the game-name bundles.
-/// `locales/` ships Chinese and Japanese only; anything those bundles
+/// `locales/` ships Chinese, Japanese and Korean only; anything those bundles
 /// don't define (a newly added key, or one the translation hasn't
 /// caught up with) falls back to `zh-CN` via the fluent_templates
 /// static_loader's fallback_language.

@@ -1,0 +1,13 @@
+name = 록맨 에그제 4 (영어판)
+short = BN4
+variant-0 = 록맨 에그제 4 토너먼트 레드 썬 (영어판)
+variant-1 = 록맨 에그제 4 토너먼트 블루 문 (영어판)
+variant-0-short = 레드 썬
+variant-1-short = 블루 문
+match-type-0-0 = 단판전
+match-type-0-1 = 싱글(토너먼트 비주얼)
+match-type-1-0 = 3판 2선
+match-type-1-1 = 3판 2선(토너먼트 비주얼)
+save-dark-hp-997 = 다크 (997 HP)
+save-light-hp-999 = 라이트 (999 HP)
+save-light-hp-1000 = 라이트 (1000 HP)

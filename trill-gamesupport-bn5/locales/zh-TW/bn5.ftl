@@ -1,9 +1,9 @@
-name = ROCKMAN EXE 5（英文版）
+name = 洛克人EXE5（英文版）
 short = BN5
-variant-0 = ROCKMAN EXE 5 TEAM BLUES（英文版）
-variant-1 = ROCKMAN EXE 5 TEAM COLONEL（英文版）
-variant-0-short = BLUES
-variant-1-short = COLONEL
+variant-0 = 洛克人EXE5 布魯斯小隊（英文版）
+variant-1 = 洛克人EXE5 卡尼路小隊（英文版）
+variant-0-short = 布魯斯
+variant-1-short = 卡尼路
 match-type-0-0 = 一局
 match-type-1-0 = 三局
 save-dark = 完全惡

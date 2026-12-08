@@ -1,0 +1,10 @@
+name = 록맨 에그제 5 DS 트윈 리더즈
+short = EXE5DS
+variant-0 = 록맨 에그제 5 DS 트윈 리더즈
+variant-0-short = 트윈 리더즈
+match-type-0-0 = 싱글 (팀)
+match-type-0-1 = 싱글
+match-type-1-0 = 트리플 (팀)
+match-type-1-1 = 트리플
+save-dark = 다크
+save-light = 라이트
