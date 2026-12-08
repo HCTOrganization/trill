@@ -179,7 +179,16 @@ pub enum Message {
     DsScreenStackingChanged(config::DsScreenStacking),
     /// New DS primary screen picked — same draw-time application.
     DsPrimaryScreenChanged(config::DsPrimaryScreen),
-    ToggleHideEmulatorBorder(bool),
+    /// What to draw behind the emulator: the BNLC art, the user's own
+    /// image or video, or nothing.
+    BorderPreferenceChanged(config::BorderPreference),
+    /// "Locate" clicked for the custom backdrop. The App intercepts this
+    /// (before `State::update`) to open an async file picker, which comes
+    /// back as `BorderMediaPicked`.
+    OpenBorderMediaPicker,
+    /// Media picker resolved: `Some(path)` if the user chose a file, `None`
+    /// if they dismissed it.
+    BorderMediaPicked(Option<std::path::PathBuf>),
     ToggleFullscreen(bool),
     /// New windowed size picked, as `(width, height)`.
     ResolutionChanged((f32, f32)),
@@ -251,7 +260,8 @@ pub enum ConfigChange {
     FractionalScaling(bool),
     DsScreenStacking(config::DsScreenStacking),
     DsPrimaryScreen(config::DsPrimaryScreen),
-    HideEmulatorBorder(bool),
+    BorderPreference(config::BorderPreference),
+    BorderImagePath(std::path::PathBuf),
     Fullscreen(bool),
     Resolution(f32, f32),
     UiScale(f32),
@@ -282,6 +292,9 @@ pub enum Effect {
     /// Ask for a new data folder with the native folder picker; the
     /// answer comes back as [`Message::DataFolderPicked`].
     PickDataFolder,
+    /// Ask for a custom backdrop image or video with the native file
+    /// picker; the answer comes back as [`Message::BorderMediaPicked`].
+    PickBorderMedia,
     /// Install the downloaded update, which exits the process on success.
     InstallUpdate,
     /// Show the on-screen keyboard to edit the nickname.
@@ -296,6 +309,7 @@ impl State {
         match msg {
             Message::OpenUrl(url) => Some(Effect::OpenUrl(url)),
             Message::OpenDataFolderPicker => Some(Effect::PickDataFolder),
+            Message::OpenBorderMediaPicker => Some(Effect::PickBorderMedia),
             Message::UpdateNow => Some(Effect::InstallUpdate),
             Message::OpenNicknamePad => Some(Effect::EditNicknameWithPad),
             msg => self.change(msg, mapping).map(Effect::Change),
@@ -335,7 +349,11 @@ impl State {
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
             Message::PatchRepoChanged(s) => Some(ConfigChange::PatchRepo(s)),
             // Effects, taken by `update` before this.
-            Message::OpenDataFolderPicker | Message::OpenNicknamePad | Message::UpdateNow | Message::OpenUrl(_) => None,
+            Message::OpenDataFolderPicker
+            | Message::OpenBorderMediaPicker
+            | Message::OpenNicknamePad
+            | Message::UpdateNow
+            | Message::OpenUrl(_) => None,
             Message::DataFolderPicked(Some(path)) => Some(ConfigChange::DataPath(path)),
             // Dialog dismissed — nothing to change.
             Message::DataFolderPicked(None) => None,
@@ -344,7 +362,10 @@ impl State {
             Message::ToggleFractionalScaling(b) => Some(ConfigChange::FractionalScaling(b)),
             Message::DsScreenStackingChanged(s) => Some(ConfigChange::DsScreenStacking(s)),
             Message::DsPrimaryScreenChanged(s) => Some(ConfigChange::DsPrimaryScreen(s)),
-            Message::ToggleHideEmulatorBorder(b) => Some(ConfigChange::HideEmulatorBorder(b)),
+            Message::BorderPreferenceChanged(p) => Some(ConfigChange::BorderPreference(p)),
+            Message::BorderMediaPicked(Some(path)) => Some(ConfigChange::BorderImagePath(path)),
+            // Dialog dismissed: nothing to change.
+            Message::BorderMediaPicked(None) => None,
             Message::ToggleFullscreen(b) => Some(ConfigChange::Fullscreen(b)),
             Message::ResolutionChanged((w, h)) => Some(ConfigChange::Resolution(w, h)),
             Message::UiScaleChanged(s) => Some(ConfigChange::UiScale(s)),

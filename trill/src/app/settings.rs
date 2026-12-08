@@ -43,6 +43,29 @@ impl App {
                     |path| Message::Settings(tabs::settings::Message::DataFolderPicked(path)),
                 );
             }
+            // The "Locate" button for a custom session backdrop opens a
+            // native file picker, which answers asynchronously as
+            // BorderMediaPicked.
+            Some(E::PickBorderMedia) => {
+                let initial = self
+                    .config
+                    .border_image_path
+                    .as_deref()
+                    .and_then(|p| p.parent())
+                    .map(|d| d.to_path_buf())
+                    .unwrap_or_else(|| self.config.data_path.clone());
+                return iced::Task::perform(
+                    async move {
+                        rfd::AsyncFileDialog::new()
+                            .set_directory(&initial)
+                            .add_filter("Image or video", crate::session::backdrop::PICKER_EXTENSIONS)
+                            .pick_file()
+                            .await
+                            .map(|h| h.path().to_path_buf())
+                    },
+                    |path| Message::Settings(tabs::settings::Message::BorderMediaPicked(path)),
+                );
+            }
         };
         use tabs::settings::ConfigChange as C;
         match change {
@@ -93,7 +116,8 @@ impl App {
             C::FractionalScaling(b) => self.config.fractional_scaling = b,
             C::DsScreenStacking(s) => self.config.ds_screen_stacking = s,
             C::DsPrimaryScreen(s) => self.config.ds_primary_screen = s,
-            C::HideEmulatorBorder(b) => self.config.hide_emulator_border = b,
+            C::BorderPreference(p) => self.config.border_preference = p,
+            C::BorderImagePath(path) => self.config.border_image_path = Some(path),
             C::Fullscreen(b) => {
                 self.config.fullscreen = b;
                 self.persist_config();

@@ -31,6 +31,20 @@ fn ds_primary_screen_choice(
     )
 }
 
+fn border_preference_choice(
+    lang: &LanguageIdentifier,
+    preference: config::BorderPreference,
+) -> Choice<config::BorderPreference> {
+    Choice::new(
+        preference,
+        match preference {
+            config::BorderPreference::Bnlc => t!(lang, "settings-border-preference-bnlc"),
+            config::BorderPreference::Custom => t!(lang, "settings-border-preference-custom"),
+            config::BorderPreference::Disabled => t!(lang, "settings-border-preference-disable"),
+        },
+    )
+}
+
 /// A window resolution as a pick_list [`Choice`]. PartialEq is exact
 /// f32 — fine since the values come straight from
 /// [`window::STANDARD_RESOLUTIONS`] constants and matched by equality.
@@ -115,10 +129,45 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     t!(lang, "settings-fractional-scaling"),
                     toggle(config.fractional_scaling, Message::ToggleFractionalScaling),
                 ),
-                option_row(
-                    t!(lang, "settings-hide-emulator-border"),
-                    toggle(config.hide_emulator_border, Message::ToggleHideEmulatorBorder),
-                ),
+                option_row::<Message>(t!(lang, "settings-border-preference"), {
+                    let options = vec![
+                        border_preference_choice(lang, config::BorderPreference::Bnlc),
+                        border_preference_choice(lang, config::BorderPreference::Custom),
+                        border_preference_choice(lang, config::BorderPreference::Disabled),
+                    ];
+                    let selected = options.iter().find(|c| c.value == config.border_preference).cloned();
+                    let custom = config.border_preference == config::BorderPreference::Custom;
+                    // The chosen file's name rides muted beside the button.
+                    // Shown only while Custom is active, since that is the
+                    // only time the file is used.
+                    let file_name = config
+                        .border_image_path
+                        .as_deref()
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .filter(|_| custom);
+                    let mut locate = button(text(t!(lang, "settings-border-preference-locate")))
+                        .padding(STANDARD_PADDING)
+                        .style(widgets::neutral);
+                    let locate: Element<'a, Message> = if custom {
+                        locate = locate.on_press(Message::OpenBorderMediaPicker);
+                        crate::ui::focus::on_press(Message::OpenBorderMediaPicker, locate)
+                    } else {
+                        // No `on_press` leaves the button disabled.
+                        locate.into()
+                    };
+                    let mut controls = iced::widget::Row::new().spacing(8).align_y(Alignment::Center);
+                    if let Some(name) = file_name {
+                        controls = controls.push(text(name).size(TEXT_CAPTION).style(widgets::muted_text_style));
+                    }
+                    controls
+                        .push(widgets::focus_picker(
+                            options,
+                            selected,
+                            |c: Choice<config::BorderPreference>| Message::BorderPreferenceChanged(c.value),
+                        ))
+                        .push(locate)
+                }),
             ],
         ),
         settings_group(

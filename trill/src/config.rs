@@ -110,6 +110,38 @@ fn de_opponent_view<'de, D: serde::Deserializer<'de>>(d: D) -> Result<OpponentVi
     })
 }
 
+/// What the session screen draws behind the emulator framebuffer.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum BorderPreference {
+    /// The game's art from a Battle Network Legacy Collection install,
+    /// when there is one.
+    #[default]
+    Bnlc,
+    /// The user's own image or video ([`Config::border_image_path`]).
+    Custom,
+    /// A plain black backdrop.
+    Disabled,
+}
+
+/// Read the old `hide_emulator_border: bool` and numeric forms as well as
+/// the enum, so an existing config keeps its choice instead of failing to
+/// load.
+fn de_border_preference<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BorderPreference, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Wire {
+        Pref(BorderPreference),
+        LegacyHide(bool),
+        LegacyIndex(u8),
+    }
+    Ok(match Wire::deserialize(d)? {
+        Wire::Pref(p) => p,
+        Wire::LegacyHide(true) | Wire::LegacyIndex(2) => BorderPreference::Disabled,
+        Wire::LegacyIndex(1) => BorderPreference::Custom,
+        Wire::LegacyHide(false) | Wire::LegacyIndex(_) => BorderPreference::Bnlc,
+    })
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum ThemeMode {
     Light,
@@ -287,12 +319,16 @@ pub struct Config {
     /// [`ds_screen_stacking`](Self::ds_screen_stacking).
     #[serde(default)]
     pub ds_primary_screen: DsPrimaryScreen,
-    /// When true, hide the BNLC per-game background art that
-    /// sits behind the framebuffer — fall back to a plain black
-    /// backdrop instead. Default (false) shows the BNLC border
-    /// when the corresponding volume is installed.
+    /// What sits behind the framebuffer. `hide_emulator_border` is the
+    /// pre-menu field name (a bool) and remains a read alias, as does the
+    /// numeric form (0 BNLC, 1 custom, 2 disabled) other builds wrote.
+    #[serde(default, alias = "hide_emulator_border", deserialize_with = "de_border_preference")]
+    pub border_preference: BorderPreference,
+    /// The image or video shown when [`border_preference`](Self::border_preference)
+    /// is [`BorderPreference::Custom`]. `None` until one is picked, which
+    /// shows the plain black backdrop.
     #[serde(default)]
-    pub hide_emulator_border: bool,
+    pub border_image_path: Option<std::path::PathBuf>,
     /// When true, replay playback shows the input display overlay:
     /// one pad chip per side with the recorded buttons lit at the
     /// playhead. Toggled from the replay transport bar.
@@ -428,7 +464,8 @@ impl Default for Config {
             fractional_scaling: false,
             ds_screen_stacking: DsScreenStacking::default(),
             ds_primary_screen: DsPrimaryScreen::default(),
-            hide_emulator_border: false,
+            border_preference: BorderPreference::default(),
+            border_image_path: None,
             show_replay_inputs: false,
             opponent_view: OpponentView::Off,
             pvp_setup_pane_widths: default_setup_pane_widths(),
@@ -625,7 +662,8 @@ mod tests {
             "fractional_scaling": true,
             "ds_screen_stacking": "Horizontal",
             "ds_primary_screen": "Touch",
-            "hide_emulator_border": true,
+            "border_preference": "Custom",
+            "border_image_path": "/home/someone/Pictures/bg.webm",
             "show_replay_inputs": true,
             "opponent_view": "StackVertically",
             "pvp_setup_pane_widths": [300.0, 512.5],
@@ -710,6 +748,29 @@ mod tests {
         assert_eq!(config.pvp_setup_pane_widths, [420.0; 2]);
         assert_eq!(config.language, trill_library::lang::UI_FALLBACK_LANG);
         assert_eq!(config.opponent_view, OpponentView::Off);
+    }
+
+    /// The backdrop choice survives from the old bool and numeric forms.
+    #[test]
+    fn older_border_settings_are_read_as_a_preference() {
+        let load = |v: serde_json::Value| serde_json::from_value::<Config>(v).unwrap().border_preference;
+        assert_eq!(load(serde_json::json!({})), BorderPreference::Bnlc);
+        assert_eq!(
+            load(serde_json::json!({ "hide_emulator_border": true })),
+            BorderPreference::Disabled
+        );
+        assert_eq!(
+            load(serde_json::json!({ "hide_emulator_border": false })),
+            BorderPreference::Bnlc
+        );
+        assert_eq!(
+            load(serde_json::json!({ "border_preference": 1 })),
+            BorderPreference::Custom
+        );
+        assert_eq!(
+            load(serde_json::json!({ "border_preference": "Disabled" })),
+            BorderPreference::Disabled
+        );
     }
 
     #[test]

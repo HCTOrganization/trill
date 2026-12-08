@@ -9,7 +9,7 @@
 //! `update` holds each session kind's controls and the [`update::Effect`]s
 //! they hand the App; `view` only renders.
 
-mod backdrop;
+pub mod backdrop;
 pub mod exchange;
 mod launch;
 mod recording;
@@ -700,8 +700,14 @@ impl State {
 /// flows through [`crate::platform::input_capture`] — see that
 /// module's docs for why the subscription path is too laggy for
 /// joypad state.
-pub fn subscription(state: &State) -> iced::Subscription<Message> {
+pub fn subscription(state: &State, animated_backdrop: bool) -> iced::Subscription<Message> {
     let mut subs = Vec::new();
+    // A video backdrop moves on its own. A live session redraws at 60 Hz
+    // anyway, but a paused replay or an idle pre-match screen would freeze
+    // it, so tick ~30 Hz whenever a session is on screen.
+    if animated_backdrop && state.active.is_some() {
+        subs.push(iced::time::every(PRIME_WAIT_UI_TICK).map(|_| Message::UpdateFramebuffer));
+    }
     if let Some(wake) = state.active.as_deref().map(|s| s.wake()) {
         subs.push(iced::Subscription::run_with(
             FrameTag {

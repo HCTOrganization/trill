@@ -6,4 +6,5 @@
 //! GPU.
 
 pub mod effects;
+pub mod border;
 pub mod framebuffer;

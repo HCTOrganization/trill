@@ -46,7 +46,8 @@ pub struct Ctx<'a> {
     pub lang: &'a LanguageIdentifier,
     pub state: &'a State,
     pub fractional_scaling: bool,
-    pub hide_emulator_border: bool,
+    pub border_preference: crate::config::BorderPreference,
+    pub border_image_path: Option<&'a std::path::Path>,
     pub show_replay_inputs: bool,
     /// How modes with two perspectives present the auxiliary surface.
     /// Read live from config so replay and training switch immediately.
@@ -203,24 +204,11 @@ fn main_frame_alignment(view: crate::config::OpponentView) -> (iced::alignment::
 /// comment on `drawer_slot` below; always `[None, None]` outside PvP.
 fn emulator_body<'a>(ctx: Ctx<'a>, frame: Element<'a, Message>, slots: [Option<f32>; 2]) -> Element<'a, Message> {
     let frame_container = container(frame).center(Fill);
-    let bnlc_bg = if ctx.hide_emulator_border {
-        None
-    } else {
-        ctx.state.backdrop.clone()
-    };
-    let backdrop: Element<'a, Message> = match bnlc_bg {
-        Some(bg_handle) => iced::widget::image(bg_handle)
-            .width(Fill)
-            .height(Fill)
-            .content_fit(iced::ContentFit::Cover)
-            .into(),
-        None => container(iced::widget::Space::new().width(Fill).height(Fill))
-            .style(|_: &iced::Theme| iced::widget::container::Style {
-                background: Some(iced::Background::Color(iced::Color::BLACK)),
-                ..Default::default()
-            })
-            .into(),
-    };
+    let backdrop: Element<'a, Message> = crate::session::backdrop::view(
+        ctx.state.backdrop.clone(),
+        ctx.border_preference,
+        ctx.border_image_path,
+    );
 
     // Left/right drawer SLOTS for PvP. The panes themselves render
     // as overlay layers in [`view`] (`setup_drawers_overlay`) so

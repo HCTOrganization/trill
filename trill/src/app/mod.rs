@@ -331,7 +331,11 @@ impl App {
 
     pub fn subscription(&self) -> iced::Subscription<Message> {
         let mut subs = vec![
-            session::subscription(&self.session).map(Message::Session),
+            session::subscription(
+                &self.session,
+                session::backdrop::is_animated(self.config.border_preference, self.config.border_image_path.as_deref()),
+            )
+            .map(Message::Session),
             netplay::subscription(&self.netplay).map(Message::Netplay),
             // Window events drive the geometry-persistence loop.
             iced::window::events().map(|(id, ev)| Message::Window(id, ev)),
