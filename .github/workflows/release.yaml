@@ -230,3 +230,48 @@ jobs:
           files: |
             ./dist/trill-x86_64-linux.AppImage
             ./dist/trill-x86_64-linux.debug
+
+  release-linux-aarch64:
+    # Native ARM64 runner, pinned to 22.04 for the same glibc reason as
+    # release-linux-x86_64.
+    runs-on: ubuntu-22.04-arm
+    needs: create-release
+    # Uploads the AppImage + .debug sidecar to the release create-release
+    # made.
+    permissions:
+      contents: write
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: 3.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: git fetch --tags --force
+      - name: Install Protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: aarch64-unknown-linux-gnu
+      # See the note in release-win32-x64.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-dist
+          save-if: false
+      - name: Install Python build deps
+        run: sudo pip3 install semver==3.0.0-dev3 toml mako
+      - name: Install system packages
+        run: |
+          sudo apt-get update -y
+          sudo apt-get upgrade -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y alsa build-essential clang cmake curl fuse git libnss3 librust-atk-dev librust-gdk-pixbuf-dev librust-gdk-sys-dev librust-pango-dev libsdl2-dev pkgconf sudo wget
+      - name: Build
+        run: ./linux/build-arm64.sh
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            ./dist/trill-aarch64-linux.AppImage
+            ./dist/trill-aarch64-linux.debug

@@ -34,7 +34,7 @@ cargo build --bin trill --features gamesupport-all --target=aarch64-apple-darwin
 cargo build --bin trill --features gamesupport-all --target=x86_64-apple-darwin --profile release-dist
 lipo -create target/{aarch64-apple-darwin,x86_64-apple-darwin}/release-dist/trill -output Trill.app/Contents/MacOS/trill
 
-ffmpeg_version="8.1.2"
+ffmpeg_version="9.0.1"
 
 mkdir -p trill_macos_workdir
 wget -O trill_macos_workdir/ffmpeg-arm64 "https://github.com/HCTOrganization/ffmpeg-build/releases/download/ffmpeg-${ffmpeg_version}/ffmpeg-macos-arm64"

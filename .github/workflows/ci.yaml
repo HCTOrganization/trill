@@ -210,3 +210,32 @@ jobs:
 
       - name: Check
         run: cargo check --bin trill --features gamesupport-all --profile release-dist --target x86_64-unknown-linux-gnu
+
+  check-linux-aarch64:
+    runs-on: ubuntu-22.04-arm
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: 3.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: aarch64-unknown-linux-gnu
+      # Same shared-key as the x86_64 job: rust-cache's key also hashes the
+      # host triple, so the two arches get separate entries.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-dist
+          cache-on-failure: true
+      - name: Install system packages
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y alsa build-essential clang cmake curl fuse git libnss3 librust-atk-dev librust-gdk-pixbuf-dev librust-gdk-sys-dev librust-pango-dev libsdl2-dev pkgconf sudo wget
+      - name: Check
+        run: cargo check --bin trill --features gamesupport-all --profile release-dist --target aarch64-unknown-linux-gnu
