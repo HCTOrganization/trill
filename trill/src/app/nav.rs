@@ -251,7 +251,7 @@ impl App {
             }
             return self.ring_step(now, before);
         };
-        let pages = welcome::pages_for(&self.config.language);
+        let pages = welcome::pages_for(&self.config.language, pad.target());
         let key = |key| Task::done(Message::Welcome(W::PadKey(key)));
         // The "leave?" prompt owns the pad until it's answered.
         if pad.asking_to_leave() {

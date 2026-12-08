@@ -2,7 +2,7 @@
 
 use super::*;
 // Explicit: macros reached only through the glob above are ambiguous.
-use sweeten::widget::column;
+use sweeten::widget::{column, row};
 
 /// A [`config::RelayMode`] as a pick_list [`Choice`], labeled in the
 /// UI language.
@@ -25,11 +25,21 @@ pub(super) fn settings_netplay<'a>(lang: &'a LanguageIdentifier, config: &'a con
     column![
         option_row::<Message>(
             t!(lang, "settings-matchmaking-endpoint"),
-            text_input("", &config.matchmaking_endpoint)
-                .on_input(Message::MatchmakingEndpointChanged)
-                .padding(STANDARD_PADDING)
-                .width(Length::Fixed(380.0))
-                .style(widgets::chunky_text_input),
+            row![
+                text_input("", &config.matchmaking_endpoint)
+                    .on_input(Message::MatchmakingEndpointChanged)
+                    .padding(STANDARD_PADDING)
+                    .width(Length::Fixed(380.0))
+                    .style(widgets::chunky_text_input),
+                pad_button(
+                    lang,
+                    PadTarget::Endpoint,
+                    &config.matchmaking_endpoint,
+                    STANDARD_PADDING
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ),
         option_row::<Message>(t!(lang, "settings-use-relay"), {
             let options = vec![

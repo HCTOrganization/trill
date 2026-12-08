@@ -50,7 +50,7 @@ impl State {
     /// `nickname_draft` (the draft is the keyboard's text whatever the
     /// target; the caller seeds it).
     pub fn open_pad(&mut self, lang: &LanguageIdentifier, target: PadTarget) {
-        self.pad = Some(PadKeyboard::new(pages_for(lang), target));
+        self.pad = Some(PadKeyboard::new(pages_for(lang, target), target));
     }
 
     /// Press a key of the on-screen keyboard. Done and Leave close it;
@@ -60,7 +60,8 @@ impl State {
         let Some(mut pad) = self.pad else {
             return PadOutcome::Stay;
         };
-        let outcome = keyboard::apply(key, &mut self.nickname_draft, &mut pad, pages_for(lang));
+        let pages = pages_for(lang, pad.target());
+        let outcome = keyboard::apply(key, &mut self.nickname_draft, &mut pad, pages);
         self.pad = (outcome == PadOutcome::Stay).then_some(pad);
         outcome
     }

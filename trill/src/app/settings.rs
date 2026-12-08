@@ -28,6 +28,15 @@ impl App {
                 crate::ui::focus::clear(&mut self.focus);
                 return iced::Task::none();
             }
+            // Another text field's gamepad button: the keyboard starts from
+            // the field's text, and its Done sends the field's own change
+            // message (see `tabs::settings::field_changed`).
+            Some(E::EditWithPad(target, text)) => {
+                self.welcome.nickname_draft = text;
+                self.welcome.open_pad(&self.config.language, target);
+                crate::ui::focus::clear(&mut self.focus);
+                return iced::Task::none();
+            }
             // The data-folder "Change…" button opens a native folder
             // picker, which answers asynchronously as DataFolderPicked.
             Some(E::PickDataFolder) => {
@@ -295,6 +304,16 @@ impl App {
                     }
                     (Some(PadTarget::SaveName), PadOutcome::Leave) => {
                         iced::Task::done(Message::Play(tabs::play::Message::SaveActionCancel))
+                    }
+                    // Any other Settings field: Done delivers the typed text
+                    // exactly as if it had been typed into the field; Leave
+                    // leaves the field as it was.
+                    (Some(field), PadOutcome::Done) => {
+                        let text = self.welcome.nickname_draft.clone();
+                        match tabs::settings::field_changed(field, text) {
+                            Some(msg) => iced::Task::done(Message::Settings(msg)),
+                            None => iced::Task::none(),
+                        }
                     }
                     _ => iced::Task::none(),
                 }

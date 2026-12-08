@@ -1,6 +1,7 @@
 use crate::config;
 use crate::i18n::{t, SUPPORTED_LANGS};
 use crate::platform::input;
+use crate::tabs::welcome::PadTarget;
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION};
 use crate::ui::widgets;
 use crate::ui::widgets::{option_row, Choice};
@@ -168,6 +169,11 @@ pub enum Message {
     OpenDataFolderPicker,
     /// Edit the nickname on the gamepad's on-screen keyboard.
     OpenNicknamePad,
+    /// Edit another text field on the gamepad's on-screen keyboard,
+    /// starting from its current text. The App sends the field's own
+    /// change message when the keyboard is done (see
+    /// [`field_changed`]).
+    EditWithPad(PadTarget, String),
     /// Folder picker resolved: `Some(path)` if the user chose one, `None` if
     /// they dismissed it.
     DataFolderPicked(Option<std::path::PathBuf>),
@@ -299,6 +305,38 @@ pub enum Effect {
     InstallUpdate,
     /// Show the on-screen keyboard to edit the nickname.
     EditNicknameWithPad,
+    /// Show the on-screen keyboard to edit another field, from its
+    /// current text.
+    EditWithPad(PadTarget, String),
+}
+
+/// The message a settings text field sends when its text changes, for
+/// the on-screen keyboard to deliver what it typed. `None` for targets
+/// that aren't Settings fields.
+pub fn field_changed(target: PadTarget, text: String) -> Option<Message> {
+    Some(match target {
+        PadTarget::AccentHex => Message::CustomAccentHexChanged(text),
+        PadTarget::PatchRepo => Message::PatchRepoChanged(text),
+        PadTarget::Endpoint => Message::MatchmakingEndpointChanged(text),
+        PadTarget::MacroName => Message::Macro(MacroMessage::Name(text)),
+        PadTarget::HoldMs(step) => Message::Macro(MacroMessage::StepHold(step, text)),
+        PadTarget::Nickname | PadTarget::SaveName => return None,
+    })
+}
+
+/// The gamepad button beside a text field: opens the on-screen keyboard
+/// on `target`, starting from the field's `current` text.
+fn pad_button<'a>(
+    lang: &LanguageIdentifier,
+    target: PadTarget,
+    current: &str,
+    padding: [f32; 2],
+) -> Element<'a, Message> {
+    let msg = Message::EditWithPad(target, current.to_string());
+    crate::ui::focus::on_press(
+        msg.clone(),
+        widgets::icon_button(Icon::Gamepad2, t!(lang, "welcome-pad-keyboard"), msg, padding),
+    )
 }
 
 impl State {
@@ -312,6 +350,7 @@ impl State {
             Message::OpenBorderMediaPicker => Some(Effect::PickBorderMedia),
             Message::UpdateNow => Some(Effect::InstallUpdate),
             Message::OpenNicknamePad => Some(Effect::EditNicknameWithPad),
+            Message::EditWithPad(target, text) => Some(Effect::EditWithPad(target, text)),
             msg => self.change(msg, mapping).map(Effect::Change),
         }
     }
@@ -352,6 +391,7 @@ impl State {
             Message::OpenDataFolderPicker
             | Message::OpenBorderMediaPicker
             | Message::OpenNicknamePad
+            | Message::EditWithPad(..)
             | Message::UpdateNow
             | Message::OpenUrl(_) => None,
             Message::DataFolderPicked(Some(path)) => Some(ConfigChange::DataPath(path)),

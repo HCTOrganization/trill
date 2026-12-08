@@ -165,6 +165,7 @@ pub(super) fn settings_general<'a>(
                             .padding(STANDARD_PADDING)
                             .width(Length::Fixed(120.0))
                             .style(widgets::chunky_text_input),
+                        pad_button(lang, PadTarget::AccentHex, &hex, STANDARD_PADDING),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
@@ -213,11 +214,16 @@ pub(super) fn settings_general<'a>(
             vec![
                 option_row::<Message>(
                     t!(lang, "settings-patch-repo"),
-                    text_input("", &config.patch_repo)
-                        .on_input(Message::PatchRepoChanged)
-                        .padding(STANDARD_PADDING)
-                        .width(Length::Fixed(380.0))
-                        .style(widgets::chunky_text_input),
+                    row![
+                        text_input("", &config.patch_repo)
+                            .on_input(Message::PatchRepoChanged)
+                            .padding(STANDARD_PADDING)
+                            .width(Length::Fixed(380.0))
+                            .style(widgets::chunky_text_input),
+                        pad_button(lang, PadTarget::PatchRepo, &config.patch_repo, STANDARD_PADDING),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
                 ),
                 option_row(
                     t!(lang, "settings-enable-patch-autoupdate"),

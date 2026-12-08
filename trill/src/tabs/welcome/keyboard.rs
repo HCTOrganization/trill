@@ -28,6 +28,17 @@ pub enum Target {
     Nickname,
     /// A save file's name (the new stem of a rename).
     SaveName,
+    /// The custom accent colour's `#RRGGBB` field in Settings.
+    AccentHex,
+    /// The patch repository field in Settings.
+    PatchRepo,
+    /// The matchmaking server address field in Settings.
+    Endpoint,
+    /// A macro's name, in the macro editor.
+    MacroName,
+    /// The hold time in milliseconds of the Nth step of the macro being
+    /// edited.
+    HoldMs(usize),
 }
 
 impl Target {
@@ -39,16 +50,45 @@ impl Target {
             Self::Nickname => 20,
             // Room for the suggested "<game> - <template> (copy)" names.
             Self::SaveName => 60,
+            Self::AccentHex => 7,
+            Self::PatchRepo => 100,
+            Self::Endpoint => 200,
+            Self::MacroName => 40,
+            Self::HoldMs(_) => 5,
         }
     }
 
     /// Whether the grid offers `c`. A save name is a file name, so the
     /// characters Windows reserves are left off the keys (the same set
-    /// `save::sanitize_filename` strips).
+    /// `save::sanitize_filename` strips). The colour and hold time only
+    /// take what they can parse, and the address-like fields have no
+    /// spaces.
     fn allows(self, c: char) -> bool {
         match self {
-            Self::Nickname => true,
+            Self::Nickname | Self::MacroName => true,
             Self::SaveName => !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'),
+            Self::AccentHex => c == '#' || c.is_ascii_hexdigit(),
+            Self::HoldMs(_) => c.is_ascii_digit(),
+            Self::PatchRepo | Self::Endpoint => c != ' ',
+        }
+    }
+
+    /// Whether the kana pages make sense here. Names are for people;
+    /// colours, addresses and numbers are Latin only.
+    fn offers_kana(self) -> bool {
+        matches!(self, Self::Nickname | Self::SaveName | Self::MacroName)
+    }
+
+    /// The screen's heading: the label of the field being edited.
+    fn title(self, lang: &LanguageIdentifier) -> String {
+        match self {
+            Self::Nickname => t!(lang, "welcome-step-nickname"),
+            Self::SaveName => t!(lang, "save-rename"),
+            Self::AccentHex => t!(lang, "settings-custom-accent-hex"),
+            Self::PatchRepo => t!(lang, "settings-patch-repo"),
+            Self::Endpoint => t!(lang, "settings-matchmaking-endpoint"),
+            Self::MacroName => t!(lang, "settings-macro-name"),
+            Self::HoldMs(_) => t!(lang, "settings-macros-edit"),
         }
     }
 }
@@ -112,9 +152,10 @@ type Grid = [[Cell; COLS]; ROWS];
 
 /// The pages a language offers, first page first. Japanese gets both
 /// kana syllabaries like the games do; every other language types its
-/// nickname in Latin letters.
-pub fn pages_for(lang: &LanguageIdentifier) -> &'static [Page] {
-    if lang.language.as_str() == "ja" {
+/// nickname in Latin letters. Targets that aren't names (see
+/// [`Target::offers_kana`]) always get the Latin page alone.
+pub fn pages_for(lang: &LanguageIdentifier, target: Target) -> &'static [Page] {
+    if lang.language.as_str() == "ja" && target.offers_kana() {
         &[Page::Hiragana, Page::Katakana, Page::Latin]
     } else {
         &[Page::Latin]
@@ -180,7 +221,7 @@ impl Page {
             grid[row][COMMAND_COL] = Some(Key::Page(page));
         }
         grid[ROWS - 3][COMMAND_COL] = Some(Key::Backspace);
-        grid[ROWS - 2][COMMAND_COL] = Some(Key::Space);
+        grid[ROWS - 2][COMMAND_COL] = target.allows(' ').then_some(Key::Space);
         grid[ROWS - 1][COMMAND_COL] = Some(Key::Done);
         grid
     }
@@ -202,10 +243,18 @@ impl PadKeyboard {
     /// A keyboard on the language's first page, cursor on its first key.
     pub fn new(pages: &[Page], target: Target) -> Self {
         let page = pages.first().copied().unwrap_or(Page::Latin);
+        // Start on the first key the target offers (a numbers-only
+        // field has nothing in the top-left corner).
+        let (row, col) = page
+            .grid(pages, target)
+            .iter()
+            .enumerate()
+            .find_map(|(r, cells)| cells[..CHAR_COLS].iter().position(Option::is_some).map(|c| (r, c)))
+            .unwrap_or((0, 0));
         Self {
             page,
-            row: 0,
-            col: 0,
+            row,
+            col,
             confirm_leave: false,
             target,
         }
@@ -312,7 +361,11 @@ pub fn apply(key: Key, draft: &mut String, keyboard: &mut PadKeyboard, pages: &[
         Key::Space => {
             // A name can't start with a space (it's trimmed) and a run
             // of them says nothing.
-            if !draft.is_empty() && !draft.ends_with(' ') && draft.chars().count() < keyboard.target.max_chars() {
+            if keyboard.target.allows(' ')
+                && !draft.is_empty()
+                && !draft.ends_with(' ')
+                && draft.chars().count() < keyboard.target.max_chars()
+            {
                 draft.push(' ');
             }
         }
@@ -329,7 +382,7 @@ pub fn apply(key: Key, draft: &mut String, keyboard: &mut PadKeyboard, pages: &[
 /// The keyboard screen: the name so far above the key grid, and a hint
 /// line naming the pad's buttons.
 pub fn view<'a>(lang: &'a LanguageIdentifier, draft: &'a str, keyboard: &PadKeyboard) -> Element<'a, Message> {
-    let pages = pages_for(lang);
+    let pages = pages_for(lang, keyboard.target);
     let grid = keyboard.grid(pages);
 
     let mut rows = Column::new();
@@ -356,10 +409,7 @@ pub fn view<'a>(lang: &'a LanguageIdentifier, draft: &'a str, keyboard: &PadKeyb
         .width(Length::Fill)
         .style(widgets::pane);
 
-    let title = match keyboard.target {
-        Target::Nickname => t!(lang, "welcome-step-nickname"),
-        Target::SaveName => t!(lang, "save-rename"),
-    };
+    let title = keyboard.target.title(lang);
 
     // The hint line, or the leave prompt in its place.
     let footer: Element<'a, Message> = if keyboard.asking_to_leave() {
@@ -617,7 +667,34 @@ mod tests {
     fn japanese_gets_kana_pages_and_others_get_latin() {
         let ja: LanguageIdentifier = "ja-JP".parse().unwrap();
         let ko: LanguageIdentifier = "ko-KR".parse().unwrap();
-        assert_eq!(pages_for(&ja).first(), Some(&Page::Hiragana));
-        assert_eq!(pages_for(&ko), &[Page::Latin]);
+        assert_eq!(pages_for(&ja, Target::Nickname).first(), Some(&Page::Hiragana));
+        assert_eq!(pages_for(&ko, Target::Nickname), &[Page::Latin]);
+        // Addresses and numbers are Latin whatever the language.
+        assert_eq!(pages_for(&ja, Target::Endpoint), &[Page::Latin]);
+        assert_eq!(pages_for(&ja, Target::HoldMs(0)), &[Page::Latin]);
+    }
+
+    #[test]
+    fn numeric_and_hex_fields_offer_only_what_they_parse() {
+        let keys = |target| -> String {
+            Page::Latin
+                .grid(LATIN, target)
+                .iter()
+                .flatten()
+                .filter_map(|cell| match cell {
+                    Some(Key::Char(c)) => Some(*c),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(keys(Target::HoldMs(0)), "1234567890");
+        let hex = keys(Target::AccentHex);
+        assert!(hex.contains('#') && hex.contains('F') && hex.contains('f') && !hex.contains('G'));
+        assert!(!keys(Target::Endpoint).contains(' '));
+        // The cursor starts on a key, not on the empty top-left corner.
+        let kb = PadKeyboard::new(LATIN, Target::HoldMs(0));
+        assert_eq!(kb.current(LATIN), Some(Key::Char('1')));
+        // No space key where a space can't go.
+        assert_eq!(Page::Latin.grid(LATIN, Target::HoldMs(0))[ROWS - 2][COMMAND_COL], None);
     }
 }

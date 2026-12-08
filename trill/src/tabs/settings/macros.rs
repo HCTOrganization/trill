@@ -552,11 +552,16 @@ fn macro_editor<'a>(lang: &'a LanguageIdentifier, draft: &'a MacroDraft, can_rec
 
     let name = option_row::<Message>(
         t!(lang, "settings-macro-name"),
-        text_input("", &draft.value.name)
-            .on_input(|s| msg(MacroMessage::Name(s)))
-            .padding(STANDARD_PADDING)
-            .width(Length::Fixed(240.0))
-            .style(widgets::chunky_text_input),
+        row![
+            text_input("", &draft.value.name)
+                .on_input(|s| msg(MacroMessage::Name(s)))
+                .padding(STANDARD_PADDING)
+                .width(Length::Fixed(240.0))
+                .style(widgets::chunky_text_input),
+            pad_button(lang, PadTarget::MacroName, &draft.value.name, STANDARD_PADDING),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
     );
 
     let trigger_ctrl: Element<'a, Message> = if draft.capturing_trigger {
@@ -690,6 +695,7 @@ fn macro_editor<'a>(lang: &'a LanguageIdentifier, draft: &'a MacroDraft, can_rec
                         .padding([4, 8])
                         .width(Length::Fixed(84.0))
                         .style(widgets::chunky_text_input),
+                    pad_button(lang, PadTarget::HoldMs(i), &step.hold_ms.to_string(), [4.0, 8.0]),
                     if step.hold_ms < MIN_STEP_MS {
                         text(format!("≥ {MIN_STEP_MS} ms"))
                             .size(TEXT_CAPTION)
