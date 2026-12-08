@@ -59,6 +59,7 @@ pub(super) struct NavActions {
     l: bool,
     r: bool,
     start: bool,
+    y: bool,
 }
 
 impl NavActions {
@@ -74,6 +75,7 @@ impl NavActions {
             l: on(MappedKey::L),
             r: on(MappedKey::R),
             start: on(MappedKey::Start),
+            y: on(MappedKey::Y),
         }
     }
 }
@@ -138,7 +140,9 @@ impl App {
     pub(super) fn menu_input(&mut self, event: Event) -> Task<Message> {
         // First run: none of the tabs' controls exist yet, and START
         // must not open the Play tab's code modal behind the welcome.
-        if self.config.nickname.is_none() {
+        // The on-screen keyboard counts as the welcome's too when it was
+        // opened from Settings.
+        if self.config.nickname.is_none() || self.welcome.pad.is_some() {
             return self.welcome_input(event);
         }
         let mut task = Task::none();
@@ -174,6 +178,15 @@ impl App {
             if !now.b && before.b {
                 self.cancel_hold = None;
             }
+        }
+
+        // Y opens the on-screen keyboard wherever a name is typed here:
+        // the Play tab's rename-save form.
+        if pressed(now.y, before.y) && self.tab == Tab::Play && self.play.is_renaming_save() {
+            return Task::batch([
+                task,
+                Task::done(Message::Play(crate::tabs::play::Message::SaveRenamePad)),
+            ]);
         }
 
         // Shoulders walk the tab strip, the way they do on the console —
@@ -232,15 +245,29 @@ impl App {
         let pressed = |action: bool, was: bool| action && !was;
 
         let Some(mut pad) = self.welcome.pad else {
+            // Y is the shortcut to the keyboard from the nickname step.
+            if pressed(now.y, before.y) {
+                return Task::done(Message::Welcome(W::OpenPadKeyboard));
+            }
             return self.ring_step(now, before);
         };
         let pages = welcome::pages_for(&self.config.language);
         let key = |key| Task::done(Message::Welcome(W::PadKey(key)));
+        // The "leave?" prompt owns the pad until it's answered.
+        if pad.asking_to_leave() {
+            if pressed(now.a, before.a) {
+                return key(welcome::PadKey::Leave);
+            }
+            if pressed(now.b, before.b) {
+                return key(welcome::PadKey::Stay);
+            }
+            return Task::none();
+        }
         if pressed(now.a, before.a) {
             return pad.current(pages).map_or_else(Task::none, key);
         }
         if pressed(now.b, before.b) {
-            return key(welcome::PadKey::Backspace);
+            return key(welcome::PadKey::Back);
         }
         if pressed(now.start, before.start) {
             return key(welcome::PadKey::Done);

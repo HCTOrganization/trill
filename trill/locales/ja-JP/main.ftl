@@ -459,6 +459,9 @@ welcome-pad-backspace = もどる
 welcome-pad-space = スペース
 welcome-pad-done = 決定
 welcome-pad-hint = 十字キー：移動 / A：入力 / B：削除 / L・R：ページ切替 / START：決定
+welcome-pad-leave-prompt = 名前の入力をやめますか？ (A：やめる / B：続ける)
+welcome-pad-leave = やめる
+welcome-pad-stay = 続ける
 
 # Common actions
 rescan = 再スキャン

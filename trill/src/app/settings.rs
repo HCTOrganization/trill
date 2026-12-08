@@ -18,6 +18,16 @@ impl App {
                 self.updater.finish_update();
                 return iced::Task::none();
             }
+            // The welcome screen's on-screen keyboard, reached from the
+            // profile group: seeded with the current name and committed
+            // when its Done key lands (see `update_welcome`).
+            Some(E::EditNicknameWithPad) => {
+                self.welcome.nickname_draft = self.config.nickname.clone().unwrap_or_default();
+                self.welcome
+                    .open_pad(&self.config.language, tabs::welcome::PadTarget::Nickname);
+                crate::ui::focus::clear(&mut self.focus);
+                return iced::Task::none();
+            }
             // The data-folder "Change…" button opens a native folder
             // picker, which answers asynchronously as DataFolderPicked.
             Some(E::PickDataFolder) => {
@@ -222,18 +232,48 @@ impl App {
             }
             M::RescanRoms => self.rescan_off_thread(RescanFollowup::Refresh),
             M::OpenPadKeyboard => {
-                self.welcome.open_pad(&self.config.language);
+                self.welcome
+                    .open_pad(&self.config.language, tabs::welcome::PadTarget::Nickname);
                 // The keyboard draws its own cursor; the ring's index
                 // belonged to the controls it replaced.
                 crate::ui::focus::clear(&mut self.focus);
                 iced::Task::none()
             }
             M::PadKey(key) => {
-                self.welcome.press_pad_key(&self.config.language, key);
-                if self.welcome.pad.is_none() {
-                    crate::ui::focus::clear(&mut self.focus);
+                use tabs::welcome::{PadOutcome, PadTarget};
+                let target = self.welcome.pad.map(|pad| pad.target());
+                let outcome = self.welcome.press_pad_key(&self.config.language, key);
+                if self.welcome.pad.is_some() {
+                    return iced::Task::none();
                 }
-                iced::Task::none()
+                crate::ui::focus::clear(&mut self.focus);
+                match (target, outcome) {
+                    // Closed from Settings (a nickname already exists):
+                    // Done saves the new name; Leave drops the edit. An
+                    // emptied draft keeps the old name, as the welcome
+                    // screen's Continue does.
+                    (Some(PadTarget::Nickname), PadOutcome::Done) if self.config.nickname.is_some() => {
+                        if let Some(nickname) = self.welcome.finalize_nickname() {
+                            self.config.nickname = Some(nickname);
+                            self.persist_config();
+                            // A lobby's announced settings carry the name.
+                            return self.resend_settings_if_lobby();
+                        }
+                        iced::Task::none()
+                    }
+                    // Closed from the Play tab's rename form: Done hands the
+                    // typed name to the form and confirms it (an empty one
+                    // just closes the form); Leave abandons the rename.
+                    (Some(PadTarget::SaveName), PadOutcome::Done) => {
+                        let draft = self.welcome.nickname_draft.clone();
+                        iced::Task::done(Message::Play(tabs::play::Message::SaveRenameDraftChanged(draft)))
+                            .chain(iced::Task::done(Message::Play(tabs::play::Message::SaveRenameConfirm)))
+                    }
+                    (Some(PadTarget::SaveName), PadOutcome::Leave) => {
+                        iced::Task::done(Message::Play(tabs::play::Message::SaveActionCancel))
+                    }
+                    _ => iced::Task::none(),
+                }
             }
         }
     }

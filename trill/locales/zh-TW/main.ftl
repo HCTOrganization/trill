@@ -473,6 +473,9 @@ welcome-pad-backspace = 刪除
 welcome-pad-space = 空白
 welcome-pad-done = 確定
 welcome-pad-hint = 方向鍵：移動 / A：輸入 / B：刪除 / L·R：切換頁面 / START：確定
+welcome-pad-leave-prompt = 要放棄輸入暱稱嗎？（A：放棄 / B：繼續）
+welcome-pad-leave = 放棄
+welcome-pad-stay = 繼續
 
 # Common actions
 rescan = 重新掃描

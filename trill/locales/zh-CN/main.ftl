@@ -473,6 +473,9 @@ welcome-pad-backspace = 删除
 welcome-pad-space = 空格
 welcome-pad-done = 确定
 welcome-pad-hint = 方向键：移动 / A：输入 / B：删除 / L·R：切换页面 / START：确定
+welcome-pad-leave-prompt = 要放弃输入昵称吗？（A：放弃 / B：继续）
+welcome-pad-leave = 放弃
+welcome-pad-stay = 继续
 
 # Common actions
 rescan = 重新扫描

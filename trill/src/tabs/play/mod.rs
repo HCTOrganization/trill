@@ -95,6 +95,8 @@ pub enum Message {
     SaveRenameStart,
     SaveRenameDraftChanged(String),
     SaveRenameConfirm,
+    /// Type the new name on the gamepad's on-screen keyboard.
+    SaveRenamePad,
     SaveDeleteStart,
     SaveDeleteConfirm,
     SaveActionCancel,
@@ -359,6 +361,12 @@ pub enum Effect {
     /// Rename the currently-selected save to `new_stem` (no
     /// extension; rename_save adds `.sav`).
     SaveRename { new_stem: String },
+    /// Show the on-screen keyboard to edit the rename form's name,
+    /// starting from `draft`. The App answers with
+    /// [`Message::SaveRenameDraftChanged`] + [`Message::SaveRenameConfirm`]
+    /// when the keyboard is done, or [`Message::SaveActionCancel`] when
+    /// it is left.
+    EditSaveNameWithPad { draft: String },
     /// Delete the currently-selected save file.
     SaveDelete,
     /// Create a fresh save in the saves dir from a bundled
@@ -673,6 +681,7 @@ impl State {
             | Message::SaveRenameStart
             | Message::SaveRenameDraftChanged(_)
             | Message::SaveRenameConfirm
+            | Message::SaveRenamePad
             | Message::SaveDeleteStart
             | Message::SaveDeleteConfirm
             | Message::SaveActionCancel

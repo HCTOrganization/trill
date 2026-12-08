@@ -26,7 +26,7 @@ pub enum Message {
     PadKey(keyboard::Key),
 }
 
-pub use keyboard::{pages_for, Key as PadKey, PadKeyboard};
+pub use keyboard::{pages_for, Key as PadKey, Outcome as PadOutcome, PadKeyboard, Target as PadTarget};
 
 /// Welcome-screen state: the in-progress nickname draft until the user
 /// hits Continue, at which point App copies it into `config.nickname`
@@ -46,16 +46,23 @@ impl State {
         }
     }
 
-    /// Open the on-screen keyboard for `lang`.
-    pub fn open_pad(&mut self, lang: &LanguageIdentifier) {
-        self.pad = Some(PadKeyboard::new(pages_for(lang)));
+    /// Open the on-screen keyboard for `lang`, typing `target` into
+    /// `nickname_draft` (the draft is the keyboard's text whatever the
+    /// target; the caller seeds it).
+    pub fn open_pad(&mut self, lang: &LanguageIdentifier, target: PadTarget) {
+        self.pad = Some(PadKeyboard::new(pages_for(lang), target));
     }
 
-    /// Press a key of the on-screen keyboard. Done closes it.
-    pub fn press_pad_key(&mut self, lang: &LanguageIdentifier, key: keyboard::Key) {
-        let Some(mut pad) = self.pad else { return };
-        let done = keyboard::apply(key, &mut self.nickname_draft, &mut pad, pages_for(lang));
-        self.pad = if done { None } else { Some(pad) };
+    /// Press a key of the on-screen keyboard. Done and Leave close it;
+    /// the outcome tells the caller which, so it knows whether the name
+    /// is to be kept.
+    pub fn press_pad_key(&mut self, lang: &LanguageIdentifier, key: keyboard::Key) -> PadOutcome {
+        let Some(mut pad) = self.pad else {
+            return PadOutcome::Stay;
+        };
+        let outcome = keyboard::apply(key, &mut self.nickname_draft, &mut pad, pages_for(lang));
+        self.pad = (outcome == PadOutcome::Stay).then_some(pad);
+        outcome
     }
 
     /// Returns Some(trimmed_nickname) if the user finalized the

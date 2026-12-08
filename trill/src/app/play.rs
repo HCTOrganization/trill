@@ -223,6 +223,13 @@ impl App {
                 }
                 iced::Task::none()
             }
+            E::EditSaveNameWithPad { draft } => {
+                self.welcome.nickname_draft = draft;
+                self.welcome
+                    .open_pad(&self.config.language, tabs::welcome::PadTarget::SaveName);
+                crate::ui::focus::clear(&mut self.focus);
+                iced::Task::none()
+            }
             E::SaveDelete => {
                 if let Some(src) = self.loadout.save().map(std::path::Path::to_path_buf) {
                     if let Err(e) = save::delete(crate::library::storage(), &src) {

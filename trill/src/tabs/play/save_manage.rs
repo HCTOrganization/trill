@@ -44,6 +44,12 @@ pub enum SaveAction {
 }
 
 impl State {
+    /// Whether the rename form is open, for the pad's Y shortcut to the
+    /// on-screen keyboard.
+    pub fn is_renaming_save(&self) -> bool {
+        matches!(self.save_action, SaveAction::Renaming { .. })
+    }
+
     /// Apply one of the save-management messages (duplicate / rename /
     /// delete / create + the folder-opening conveniences). Routed here
     /// from [`State::update`]'s dispatch so the tab shell stays about
@@ -114,6 +120,10 @@ impl State {
                     Some(Effect::SaveRename { new_stem })
                 }
             }
+            Message::SaveRenamePad => match &self.save_action {
+                SaveAction::Renaming { draft } => Some(Effect::EditSaveNameWithPad { draft: draft.clone() }),
+                _ => None,
+            },
             Message::SaveDeleteStart => {
                 self.save_action = SaveAction::ConfirmDelete;
                 None
@@ -303,6 +313,16 @@ impl State {
             // visibly answers the button that started it.
             SaveAction::Renaming { draft } => row![
                 save_name_input(lang, draft, Message::SaveRenameDraftChanged, Message::SaveRenameConfirm),
+                // The way in for a player with a pad and no keyboard.
+                crate::ui::focus::on_press(
+                    Message::SaveRenamePad,
+                    widgets::icon_button(
+                        Icon::Gamepad2,
+                        t!(lang, "welcome-pad-keyboard"),
+                        Message::SaveRenamePad,
+                        STANDARD_PADDING,
+                    ),
+                ),
                 save_action_cancel_button(lang),
                 widgets::labeled_icon_button(
                     Icon::PencilLine,

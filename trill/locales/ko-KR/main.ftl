@@ -422,4 +422,7 @@ welcome-pad-backspace = 지우기
 welcome-pad-space = 띄어쓰기
 welcome-pad-done = 확인
 welcome-pad-hint = 방향키: 이동 / A: 입력 / B: 지우기 / L·R: 페이지 전환 / START: 확인
+welcome-pad-leave-prompt = 이름 입력을 그만두시겠습니까? (A: 그만두기 / B: 계속하기)
+welcome-pad-leave = 그만두기
+welcome-pad-stay = 계속하기
 rescan = 다시 스캔

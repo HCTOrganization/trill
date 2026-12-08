@@ -63,11 +63,27 @@ pub(super) fn settings_general<'a>(
             vec![
                 option_row::<Message>(
                     t!(lang, "settings-nickname"),
-                    text_input("", config.nickname.as_deref().unwrap_or(""))
-                        .on_input(Message::NicknameChanged)
-                        .padding(STANDARD_PADDING)
-                        .width(Length::Fixed(240.0))
-                        .style(widgets::chunky_text_input),
+                    row![
+                        text_input("", config.nickname.as_deref().unwrap_or(""))
+                            .on_input(Message::NicknameChanged)
+                            .padding(STANDARD_PADDING)
+                            .width(Length::Fixed(240.0))
+                            .style(widgets::chunky_text_input),
+                        // The way in for a player with a pad and no
+                        // keyboard; the same screen the welcome step has.
+                        crate::ui::focus::on_press(
+                            Message::OpenNicknamePad,
+                            widgets::labeled_icon_button(
+                                Icon::Gamepad2,
+                                t!(lang, "welcome-pad-keyboard"),
+                                Message::OpenNicknamePad,
+                                STANDARD_PADDING,
+                                widgets::neutral,
+                            ),
+                        ),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
                 ),
                 option_row(
                     t!(lang, "settings-streamer-mode"),

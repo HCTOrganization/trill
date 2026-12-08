@@ -245,6 +245,17 @@ impl App {
             .into();
         }
 
+        // The nickname keyboard opened from Settings takes the whole
+        // window, on the same backdrop as the welcome screen.
+        if self.welcome.pad.is_some() {
+            let keyboard =
+                tabs::welcome::view(lang, &self.welcome, 0, &self.config.roms_path(), false).map(Message::Welcome);
+            return iced::widget::stack![widgets::cyber_backdrop(), keyboard]
+                .width(Fill)
+                .height(Fill)
+                .into();
+        }
+
         let body: Element<'_, Message> = match self.tab {
             Tab::Play => {
                 let main = self

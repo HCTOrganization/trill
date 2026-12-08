@@ -14,16 +14,44 @@
 
 use super::Message;
 use crate::i18n::t;
-use crate::ui::style::{TEXT_BODY, TEXT_CAPTION, TEXT_TITLE};
+use crate::ui::style::{STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_TITLE};
 use crate::ui::widgets;
 use iced::widget::{button, container, text, Column, Row, Space};
 use iced::{Alignment, Element, Length};
 use unic_langid::LanguageIdentifier;
 
-/// Longest nickname the pad will type. The text input has no cap, but
-/// a name picked a letter at a time should stay short enough to read
-/// in the lobby and on the replay captions.
-pub const MAX_NICKNAME_CHARS: usize = 20;
+/// What the keyboard is typing, which decides how long the text may be
+/// and which characters the grid offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The player's nickname.
+    Nickname,
+    /// A save file's name (the new stem of a rename).
+    SaveName,
+}
+
+impl Target {
+    /// Longest text the pad will type. The nickname's text input has no
+    /// cap, but a name picked a letter at a time should stay short
+    /// enough to read in the lobby and on the replay captions.
+    pub fn max_chars(self) -> usize {
+        match self {
+            Self::Nickname => 20,
+            // Room for the suggested "<game> - <template> (copy)" names.
+            Self::SaveName => 60,
+        }
+    }
+
+    /// Whether the grid offers `c`. A save name is a file name, so the
+    /// characters Windows reserves are left off the keys (the same set
+    /// `save::sanitize_filename` strips).
+    fn allows(self, c: char) -> bool {
+        match self {
+            Self::Nickname => true,
+            Self::SaveName => !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'),
+        }
+    }
+}
 
 /// Character columns in a page; the command column sits after them.
 const CHAR_COLS: usize = 15;
@@ -59,6 +87,24 @@ pub enum Key {
     Space,
     /// Finish: back to the welcome screen with the name as typed.
     Done,
+    /// The pad's B: erase a character, or with nothing left to erase,
+    /// ask whether to leave. Never a cell on the grid.
+    Back,
+    /// Answer "yes" to the leave prompt: close without saving.
+    Leave,
+    /// Answer "no" to the leave prompt.
+    Stay,
+}
+
+/// What a pressed key asks of the screen around the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Keep the keyboard up.
+    Stay,
+    /// Close it and keep the name.
+    Done,
+    /// Close it and drop the edit.
+    Leave,
 }
 
 type Cell = Option<Key>;
@@ -120,11 +166,11 @@ impl Page {
     /// The full grid for this page among `pages`: character keys on the
     /// left, and a command column on the right with a jump to every
     /// other page above backspace / space / done.
-    fn grid(self, pages: &[Page]) -> Grid {
+    fn grid(self, pages: &[Page], target: Target) -> Grid {
         let mut grid: Grid = [[None; COLS]; ROWS];
         for (row, line) in self.char_rows().iter().enumerate() {
             for (col, ch) in line.chars().enumerate().take(CHAR_COLS) {
-                if ch != ' ' {
+                if ch != ' ' && target.allows(ch) {
                     grid[row][col] = Some(Key::Char(ch));
                 }
             }
@@ -146,17 +192,38 @@ pub struct PadKeyboard {
     pub page: Page,
     row: usize,
     col: usize,
+    /// The "leave?" prompt is up, asked when B is pressed with nothing
+    /// left to erase.
+    confirm_leave: bool,
+    target: Target,
 }
 
 impl PadKeyboard {
     /// A keyboard on the language's first page, cursor on its first key.
-    pub fn new(pages: &[Page]) -> Self {
+    pub fn new(pages: &[Page], target: Target) -> Self {
         let page = pages.first().copied().unwrap_or(Page::Latin);
-        Self { page, row: 0, col: 0 }
+        Self {
+            page,
+            row: 0,
+            col: 0,
+            confirm_leave: false,
+            target,
+        }
+    }
+
+    /// What this keyboard is typing.
+    pub fn target(&self) -> Target {
+        self.target
+    }
+
+    /// Whether the "leave?" prompt is up. While it is, the pad answers
+    /// it (A leaves, B stays) instead of driving the grid.
+    pub fn asking_to_leave(&self) -> bool {
+        self.confirm_leave
     }
 
     fn grid(&self, pages: &[Page]) -> Grid {
-        self.page.grid(pages)
+        self.page.grid(pages, self.target)
     }
 
     /// The key under the cursor.
@@ -218,19 +285,34 @@ impl PadKeyboard {
     }
 }
 
-/// Fold a pressed key into the nickname draft. Returns whether the
-/// keyboard should close.
-pub fn apply(key: Key, draft: &mut String, keyboard: &mut PadKeyboard, pages: &[Page]) -> bool {
+/// Fold a pressed key into the nickname draft and say whether the
+/// keyboard should close. B erases down to nothing; B on an empty name
+/// raises the "leave?" prompt, and any other key puts it away again.
+pub fn apply(key: Key, draft: &mut String, keyboard: &mut PadKeyboard, pages: &[Page]) -> Outcome {
+    match key {
+        Key::Back => {
+            if draft.pop().is_none() {
+                keyboard.confirm_leave = true;
+            }
+            return Outcome::Stay;
+        }
+        Key::Leave => return Outcome::Leave,
+        Key::Stay => {
+            keyboard.confirm_leave = false;
+            return Outcome::Stay;
+        }
+        _ => keyboard.confirm_leave = false,
+    }
     match key {
         Key::Char(c) => {
-            if draft.chars().count() < MAX_NICKNAME_CHARS {
+            if draft.chars().count() < keyboard.target.max_chars() {
                 draft.push(c);
             }
         }
         Key::Space => {
             // A name can't start with a space (it's trimmed) and a run
             // of them says nothing.
-            if !draft.is_empty() && !draft.ends_with(' ') && draft.chars().count() < MAX_NICKNAME_CHARS {
+            if !draft.is_empty() && !draft.ends_with(' ') && draft.chars().count() < keyboard.target.max_chars() {
                 draft.push(' ');
             }
         }
@@ -238,9 +320,10 @@ pub fn apply(key: Key, draft: &mut String, keyboard: &mut PadKeyboard, pages: &[
             draft.pop();
         }
         Key::Page(page) => keyboard.goto(pages, page),
-        Key::Done => return true,
+        Key::Done => return Outcome::Done,
+        Key::Back | Key::Leave | Key::Stay => {}
     }
-    false
+    Outcome::Stay
 }
 
 /// The keyboard screen: the name so far above the key grid, and a hint
@@ -273,11 +356,39 @@ pub fn view<'a>(lang: &'a LanguageIdentifier, draft: &'a str, keyboard: &PadKeyb
         .width(Length::Fill)
         .style(widgets::pane);
 
+    let title = match keyboard.target {
+        Target::Nickname => t!(lang, "welcome-step-nickname"),
+        Target::SaveName => t!(lang, "save-rename"),
+    };
+
+    // The hint line, or the leave prompt in its place.
+    let footer: Element<'a, Message> = if keyboard.asking_to_leave() {
+        iced::widget::row![
+            text(t!(lang, "welcome-pad-leave-prompt")).size(TEXT_BODY),
+            button(text(t!(lang, "welcome-pad-leave")).size(TEXT_BODY))
+                .padding(STANDARD_PADDING)
+                .style(widgets::primary_button)
+                .on_press(Message::PadKey(Key::Leave)),
+            button(text(t!(lang, "welcome-pad-stay")).size(TEXT_BODY))
+                .padding(STANDARD_PADDING)
+                .style(widgets::neutral)
+                .on_press(Message::PadKey(Key::Stay)),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        text(t!(lang, "welcome-pad-hint"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style)
+            .into()
+    };
+
     iced::widget::column![
-        text(t!(lang, "welcome-step-nickname")).size(TEXT_TITLE),
+        text(title).size(TEXT_TITLE),
         iced::widget::row![
             name,
-            text(format!("{}/{}", draft.chars().count(), MAX_NICKNAME_CHARS))
+            text(format!("{}/{}", draft.chars().count(), keyboard.target.max_chars()))
                 .size(TEXT_CAPTION)
                 .style(widgets::muted_text_style),
         ]
@@ -286,9 +397,7 @@ pub fn view<'a>(lang: &'a LanguageIdentifier, draft: &'a str, keyboard: &PadKeyb
         Space::new().height(6),
         rows,
         Space::new().height(6),
-        text(t!(lang, "welcome-pad-hint"))
-            .size(TEXT_CAPTION)
-            .style(widgets::muted_text_style),
+        footer,
     ]
     .spacing(8)
     .into()
@@ -305,6 +414,8 @@ fn cell_view<'a>(cell: Cell, command: bool, cursor: bool, lang: &LanguageIdentif
         Key::Backspace => t!(lang, "welcome-pad-backspace"),
         Key::Space => t!(lang, "welcome-pad-space"),
         Key::Done => t!(lang, "welcome-pad-done"),
+        // Answers and the pad's B are never cells on the grid.
+        Key::Back | Key::Leave | Key::Stay => return Space::new().width(width).height(CELL).into(),
     };
     let style: fn(&iced::Theme, button::Status) -> button::Style = if key == Key::Done {
         widgets::primary_button
@@ -368,7 +479,7 @@ mod tests {
 
     #[test]
     fn cursor_hops_over_empty_cells() {
-        let mut kb = PadKeyboard::new(JA);
+        let mut kb = PadKeyboard::new(JA, Target::Nickname);
         // Row 2, column 5 is や; the cell right of it is empty and ゆ
         // comes next.
         kb.row = 2;
@@ -382,7 +493,7 @@ mod tests {
 
     #[test]
     fn cursor_wraps_at_the_edges() {
-        let mut kb = PadKeyboard::new(JA);
+        let mut kb = PadKeyboard::new(JA, Target::Nickname);
         kb.step(JA, 0, -1);
         // Row 5, column 0 is the small ぁ.
         assert_eq!(char_at(&kb, JA), Some('ぁ'));
@@ -394,7 +505,7 @@ mod tests {
 
     #[test]
     fn only_the_other_pages_get_a_jump_key() {
-        let grid = Page::Katakana.grid(JA);
+        let grid = Page::Katakana.grid(JA, Target::Nickname);
         assert_eq!(grid[0][COMMAND_COL], Some(Key::Page(Page::Hiragana)));
         assert_eq!(grid[1][COMMAND_COL], Some(Key::Page(Page::Latin)));
         assert_eq!(grid[2][COMMAND_COL], None);
@@ -404,9 +515,9 @@ mod tests {
 
     #[test]
     fn a_single_page_language_has_no_jump_keys() {
-        let grid = Page::Latin.grid(LATIN);
+        let grid = Page::Latin.grid(LATIN, Target::Nickname);
         assert!((0..ROWS - 3).all(|r| grid[r][COMMAND_COL].is_none()));
-        let mut kb = PadKeyboard::new(LATIN);
+        let mut kb = PadKeyboard::new(LATIN, Target::Nickname);
         // The command column's empty top is skipped going up from row 0.
         kb.col = COMMAND_COL;
         kb.row = ROWS - 3;
@@ -416,7 +527,7 @@ mod tests {
 
     #[test]
     fn flipping_pages_keeps_the_cursor_on_a_key() {
-        let mut kb = PadKeyboard::new(JA);
+        let mut kb = PadKeyboard::new(JA, Target::Nickname);
         kb.row = 5;
         kb.col = 12; // empty on every page
         kb.flip(JA, 1);
@@ -429,7 +540,7 @@ mod tests {
 
     #[test]
     fn typing_respects_the_length_cap_and_space_rules() {
-        let mut kb = PadKeyboard::new(LATIN);
+        let mut kb = PadKeyboard::new(LATIN, Target::Nickname);
         let mut draft = String::new();
         apply(Key::Space, &mut draft, &mut kb, LATIN);
         assert_eq!(draft, "");
@@ -441,11 +552,65 @@ mod tests {
         apply(Key::Backspace, &mut draft, &mut kb, LATIN);
         apply(Key::Backspace, &mut draft, &mut kb, LATIN);
         assert_eq!(draft, "");
-        for _ in 0..MAX_NICKNAME_CHARS + 5 {
+        for _ in 0..Target::Nickname.max_chars() + 5 {
             apply(Key::Char('あ'), &mut draft, &mut kb, LATIN);
         }
-        assert_eq!(draft.chars().count(), MAX_NICKNAME_CHARS);
-        assert!(apply(Key::Done, &mut draft, &mut kb, LATIN));
+        assert_eq!(draft.chars().count(), Target::Nickname.max_chars());
+        assert_eq!(apply(Key::Done, &mut draft, &mut kb, LATIN), Outcome::Done);
+    }
+
+    #[test]
+    fn back_erases_then_asks_before_leaving() {
+        let mut kb = PadKeyboard::new(LATIN, Target::Nickname);
+        let mut draft = String::from("ab");
+        for expected in ["a", ""] {
+            assert_eq!(apply(Key::Back, &mut draft, &mut kb, LATIN), Outcome::Stay);
+            assert_eq!(draft, expected);
+            assert!(!kb.asking_to_leave());
+        }
+        // Nothing left to erase: the next B asks.
+        assert_eq!(apply(Key::Back, &mut draft, &mut kb, LATIN), Outcome::Stay);
+        assert!(kb.asking_to_leave());
+        // Staying puts the prompt away; asking again and leaving closes.
+        apply(Key::Stay, &mut draft, &mut kb, LATIN);
+        assert!(!kb.asking_to_leave());
+        apply(Key::Back, &mut draft, &mut kb, LATIN);
+        assert_eq!(apply(Key::Leave, &mut draft, &mut kb, LATIN), Outcome::Leave);
+    }
+
+    #[test]
+    fn save_names_leave_reserved_file_characters_off_the_keys() {
+        let nick = Page::Latin.grid(LATIN, Target::Nickname);
+        let save = Page::Latin.grid(LATIN, Target::SaveName);
+        let keys = |grid: &Grid| -> String {
+            grid.iter()
+                .flatten()
+                .filter_map(|cell| match cell {
+                    Some(Key::Char(c)) => Some(*c),
+                    _ => None,
+                })
+                .collect()
+        };
+        let (nick, save) = (keys(&nick), keys(&save));
+        for reserved in ['<', '>', ':', '"', '/', '\\', '|', '?', '*'] {
+            assert!(!save.contains(reserved), "{reserved}");
+        }
+        assert!(nick.contains('?') && nick.contains('/'));
+        for kept in ['a', 'z', 'A', 'Z', '0', '-', '(', ')', '_', '.'] {
+            assert!(save.contains(kept), "{kept}");
+        }
+        assert!(Target::SaveName.max_chars() > Target::Nickname.max_chars());
+    }
+
+    #[test]
+    fn typing_puts_the_leave_prompt_away() {
+        let mut kb = PadKeyboard::new(LATIN, Target::Nickname);
+        let mut draft = String::new();
+        apply(Key::Back, &mut draft, &mut kb, LATIN);
+        assert!(kb.asking_to_leave());
+        apply(Key::Char('a'), &mut draft, &mut kb, LATIN);
+        assert!(!kb.asking_to_leave());
+        assert_eq!(draft, "a");
     }
 
     #[test]

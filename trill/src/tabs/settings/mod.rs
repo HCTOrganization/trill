@@ -166,6 +166,8 @@ pub enum Message {
     /// (before `State::update`) to open an async folder picker, which comes
     /// back as `DataFolderPicked`.
     OpenDataFolderPicker,
+    /// Edit the nickname on the gamepad's on-screen keyboard.
+    OpenNicknamePad,
     /// Folder picker resolved: `Some(path)` if the user chose one, `None` if
     /// they dismissed it.
     DataFolderPicked(Option<std::path::PathBuf>),
@@ -282,6 +284,8 @@ pub enum Effect {
     PickDataFolder,
     /// Install the downloaded update, which exits the process on success.
     InstallUpdate,
+    /// Show the on-screen keyboard to edit the nickname.
+    EditNicknameWithPad,
 }
 
 impl State {
@@ -293,6 +297,7 @@ impl State {
             Message::OpenUrl(url) => Some(Effect::OpenUrl(url)),
             Message::OpenDataFolderPicker => Some(Effect::PickDataFolder),
             Message::UpdateNow => Some(Effect::InstallUpdate),
+            Message::OpenNicknamePad => Some(Effect::EditNicknameWithPad),
             msg => self.change(msg, mapping).map(Effect::Change),
         }
     }
@@ -330,7 +335,7 @@ impl State {
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
             Message::PatchRepoChanged(s) => Some(ConfigChange::PatchRepo(s)),
             // Effects, taken by `update` before this.
-            Message::OpenDataFolderPicker | Message::UpdateNow | Message::OpenUrl(_) => None,
+            Message::OpenDataFolderPicker | Message::OpenNicknamePad | Message::UpdateNow | Message::OpenUrl(_) => None,
             Message::DataFolderPicked(Some(path)) => Some(ConfigChange::DataPath(path)),
             // Dialog dismissed — nothing to change.
             Message::DataFolderPicked(None) => None,
