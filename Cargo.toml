@@ -35,6 +35,7 @@ members = [
     "vendor/mgba-rollback",
     "vendor/mgba-rs",
     "vendor/rennet",
+    "vendor/sweeten",
     "vendor/trill-patch",
     "vendor/trill-signaling",
 ]
@@ -107,7 +108,7 @@ serde_repr = "0.1"
 sha3 = "0.10"
 steamlocate = "2"
 subtle = "2"
-sweeten = "0.14"
+sweeten = { path = "vendor/sweeten" }
 trill-patch = { path = "vendor/trill-patch" }
 trill-signaling = { path = "vendor/trill-signaling" }
 thiserror = "1"
