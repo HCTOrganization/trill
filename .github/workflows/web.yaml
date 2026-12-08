@@ -12,6 +12,8 @@ on:
 
 jobs:
   deploy-web:
+    # Temporarily disabled; remove this line to re-enable.
+    if: false
     # ubuntu-latest rather than the 22.04 pin: nothing here links glibc.
     # It only has to be the same image as ci.yaml's check-web, whose
     # cache this restores.

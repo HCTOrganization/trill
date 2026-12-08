@@ -115,6 +115,9 @@ jobs:
   # save it, and whichever lost would leave its release job restoring
   # the other target's dependencies.
   check-web:
+    # Temporarily disabled along with web.yaml's deploy-web; remove this
+    # line to re-enable.
+    if: false
     # ubuntu-latest to match web.yaml's deploy-web: a cache carries
     # host-built build-script binaries, so the images must be the same.
     runs-on: ubuntu-latest

@@ -32,7 +32,7 @@ cleanup
 # trill's build.rs, which only embeds the resource when icon.ico exists,
 # so the icon must be in place before `cargo build` below.
 mkdir Trill.iconset
-magick trill/src/icon_16.png -resize 16x16 -depth 32 Trill.iconset/icon_16x16.png
+magick trill/src/icon.png -resize 16x16 -depth 32 Trill.iconset/icon_16x16.png
 magick trill/src/icon.png -resize 32x32 -depth 32 Trill.iconset/icon_32x32.png
 magick trill/src/icon.png -resize 128x128 -depth 32 Trill.iconset/icon_128x128.png
 magick trill/src/icon.png -resize 256x256 -depth 32 Trill.iconset/icon_256x256.png
