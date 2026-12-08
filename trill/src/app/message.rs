@@ -37,6 +37,9 @@ pub enum Message {
     /// settings-modal panel itself) to swallow clicks without
     /// triggering any state change.
     NoOp,
+    /// The "I understand" button on the one-time notice shown to users
+    /// whose stored language is no longer shipped.
+    DismissRemovedLanguageNotice,
     /// Emitted by the `window::frames()` subscription while a UI
     /// animation is mid-flight. Carries no state change — its
     /// only job is to drive another update → view pass so the

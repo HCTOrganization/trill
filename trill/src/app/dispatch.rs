@@ -78,6 +78,11 @@ impl App {
     fn update_inner(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::NoOp => iced::Task::none(),
+            Message::DismissRemovedLanguageNotice => {
+                self.config.removed_language_notice_pending = false;
+                self.persist_config();
+                iced::Task::none()
+            }
             Message::AnimTick => iced::Task::none(),
             Message::MenuInput(event) => self.menu_input(event),
             Message::PollGamepad => self.poll_gamepad(),

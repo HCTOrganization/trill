@@ -334,6 +334,11 @@ impl App {
             (Some(p), EnterScope::Root { dy }) => anim::slide_in(root, p, iced::Vector::new(0.0, dy)),
             _ => root,
         };
+        let root: Element<'_, Message> = if self.config.removed_language_notice_pending {
+            iced::widget::stack![root, removed_language_notice()].into()
+        } else {
+            root
+        };
         Self::with_menu_input(root)
     }
 
@@ -363,6 +368,28 @@ impl App {
     }
 }
 
+/// One-time modal for users upgraded from a build that offered a language
+/// this one no longer ships. Their UI has already fallen back to Chinese, so
+/// the text is deliberately fixed English rather than a Fluent string: it
+/// has to be readable by exactly the people the localized UI no longer
+/// serves. Only the button dismisses it; the backdrop is inert.
+fn removed_language_notice<'a>() -> Element<'a, Message> {
+    use crate::ui::style::{STANDARD_PADDING, TEXT_BODY};
+    use iced::widget::{button, text};
+    let title = text("Thank you for your previous customs of Trill.").size(TEXT_BODY + 4.0);
+    let body = text("Since v5.2.0, it no longer services users that don't speak East-Asian languages.");
+    let hint = text("You can consider to switch back to your green low-poly Sphynx cat.").style(widgets::muted_text_style);
+    let ok = button(text("I understand"))
+        .padding(STANDARD_PADDING)
+        .style(widgets::primary_button)
+        .on_press(Message::DismissRemovedLanguageNotice);
+    let buttons = row![horizontal_space(), ok].align_y(Alignment::Center);
+    let panel = container(column![title, body, hint, buttons].spacing(14).width(Fill))
+        .width(iced::Length::Fixed(460.0))
+        .padding(20)
+        .style(widgets::panel);
+    widgets::modal_layer(panel.into(), 0.55, Message::NoOp, None)
+}
 fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen: bool) -> Element<'_, Message> {
     use iced::widget::image::{Handle, Image};
     use lucide_icons::Icon;

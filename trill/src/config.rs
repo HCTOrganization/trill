@@ -56,6 +56,19 @@ fn de_language<'de, D: serde::Deserializer<'de>>(d: D) -> Result<unic_langid::La
     Ok(trill_library::lang::normalize(lang))
 }
 
+/// Whether a config file's `language` names a locale this build no longer
+/// ships. A missing or unparseable value is not a removal: a fresh install
+/// has no language yet, and a malformed file is handled by the loader.
+fn stored_language_was_removed(raw: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(raw) else {
+        return false;
+    };
+    value
+        .get("language")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<unic_langid::LanguageIdentifier>().ok())
+        .is_some_and(|lang| !trill_library::lang::SUPPORTED_LANGS.contains(&lang))
+}
 /// A stored frame delay from outside the supported range (hand-edited,
 /// or written when the range was wider) is pulled into it on load, so
 /// everything downstream can take `frame_delay` as valid.
@@ -232,6 +245,11 @@ pub struct Config {
     pub nickname: Option<String>,
     #[serde(serialize_with = "ser_language", deserialize_with = "de_language")]
     pub language: unic_langid::LanguageIdentifier,
+    /// Set on load when the stored language is one this build no longer
+    /// ships (it was swapped for the fallback by [`de_language`]), and
+    /// cleared once the user acknowledges the notice explaining why.
+    /// Persisted so the notice survives a restart until it is dismissed.
+    pub removed_language_notice_pending: bool,
     pub streamer_mode: bool,
     pub theme: ThemeMode,
     pub accent: AccentColor,
@@ -400,6 +418,7 @@ impl Default for Config {
             library: trill_library::config::Config::default(),
             nickname: None,
             language: default_language(),
+            removed_language_notice_pending: false,
             streamer_mode: false,
             theme: ThemeMode::default(),
             accent: AccentColor::default(),
@@ -463,7 +482,16 @@ impl Config {
             log::warn!("could not resolve config dir, using defaults");
             return Self::default();
         };
+        // Read before the load: `de_language` swaps a removed language for
+        // the fallback, so afterwards the original choice is gone.
+        let language_was_removed = trill_library::storage::read_opt(crate::library::storage(), &path)
+            .ok()
+            .flatten()
+            .is_some_and(|raw| stored_language_was_removed(&raw));
         let mut config = trill_library::config::load_json_or_create(crate::library::storage(), &path, Self::defaults);
+        if language_was_removed {
+            config.removed_language_notice_pending = true;
+        }
         // Host locations aren't persisted (see `cache_dir`), so bind
         // them on every load rather than only on a fresh default.
         config.library.cache_dir = cache_dir();
@@ -684,6 +712,15 @@ mod tests {
         assert_eq!(config.opponent_view, OpponentView::Off);
     }
 
+    #[test]
+    fn only_a_removed_stored_language_raises_the_notice() {
+        assert!(stored_language_was_removed(br#"{"language":"en-US"}"#));
+        assert!(stored_language_was_removed(br#"{"language":"de-DE"}"#));
+        assert!(!stored_language_was_removed(br#"{"language":"zh-TW"}"#));
+        assert!(!stored_language_was_removed(br#"{"language":"ko-KR"}"#));
+        assert!(!stored_language_was_removed(br#"{}"#));
+        assert!(!stored_language_was_removed(b"not json"));
+    }
     /// A config written by a build that offered a since-removed
     /// translation keeps loading, with that language swapped for a
     /// shipped one rather than left pointing at missing strings.
