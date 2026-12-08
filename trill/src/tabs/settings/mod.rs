@@ -582,6 +582,16 @@ pub fn view<'a>(
     let macro_dialog_live = !pvp_active;
     let capturing = state.capture_target.is_some();
     let macro_trigger = macro_dialog_live && state.is_capturing_macro_trigger();
+    // While waiting for a key, a button press, or a recording, the rest
+    // of the UI is shut off: a card over everything holds the prompt and
+    // the only way out (Cancel / Stop), and the capture takes every key
+    // before any widget can.
+    let waiting = capture_overlay(lang, state, macro_dialog_live);
+    let exclusive = waiting.is_some();
+    let root: Element<'a, Message> = match waiting {
+        Some(overlay) => iced::widget::stack![root, overlay].into(),
+        None => root,
+    };
     if capturing
         || macro_trigger
         || (macro_dialog_live && state.is_recording_macro())
@@ -625,10 +635,52 @@ pub fn view<'a>(
             }
             input.to_event().map(Message::LiveInput)
         })
+        .exclusive(exclusive)
         .into()
     } else {
         root.into()
     }
+}
+
+/// The card shown over the whole settings view while it waits for an
+/// input: a key binding, a macro trigger, or a macro recording. Its dim
+/// backdrop swallows clicks, so only its own button responds.
+fn capture_overlay<'a>(
+    lang: &'a LanguageIdentifier,
+    state: &'a State,
+    macro_dialog_live: bool,
+) -> Option<Element<'a, Message>> {
+    let (prompt, end, icon, label) = if state.capture_target.is_some() {
+        (
+            t!(lang, "settings-input-press-key"),
+            Message::BindingCaptureCancel,
+            Icon::X,
+            t!(lang, "save-action-cancel"),
+        )
+    } else if macro_dialog_live {
+        state.macro_capture_prompt(lang)?
+    } else {
+        return None;
+    };
+    let card = container(
+        column![
+            text(prompt)
+                .size(style::TEXT_HEADING)
+                .style(widgets::primary_text_style),
+            widgets::labeled_icon_button(icon, label, end, STANDARD_PADDING, widgets::neutral),
+        ]
+        .spacing(16)
+        .align_x(Alignment::Center),
+    )
+    .padding(24)
+    .max_width(460.0)
+    .style(widgets::panel);
+    Some(widgets::modal_layer(
+        card.into(),
+        0.45,
+        Message::Macro(MacroMessage::Noop),
+        None,
+    ))
 }
 
 /// Turn one raw input into a step of the macro trigger capture: a

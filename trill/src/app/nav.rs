@@ -118,6 +118,10 @@ impl App {
     /// Drain SDL's gamepad queue. Main-thread only, so the tick arrives
     /// as a message and the drain happens here.
     pub(super) fn poll_gamepad(&mut self) -> Task<Message> {
+        // A tick queued before a capture began: leave the queue to it.
+        if self.settings.waits_for_input() {
+            return Task::none();
+        }
         let mut tasks = Vec::new();
         while let Some(event) = gamepad_facade::next_event() {
             if let Some(event) = crate::platform::input_capture::Input::Gamepad(&event).to_event() {

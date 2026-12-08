@@ -375,7 +375,11 @@ impl App {
         // surfaces by polling SDL's queue — from the main thread, which
         // means from `update`. Nothing on the menu redraws on its own,
         // so tick the drain while the tabs are the thing on screen.
-        if self.pad_nav_on_screen() {
+        // Not while the Input pane waits for a key or button: the pad
+        // belongs to the capture then (it drains SDL's queue itself on
+        // each redraw), and a press reaching the ring would move focus
+        // or press the focused button instead.
+        if self.pad_nav_on_screen() && !self.settings.waits_for_input() {
             subs.push(iced::time::every(std::time::Duration::from_millis(50)).map(|_| Message::PollGamepad));
         }
         iced::Subscription::batch(subs)

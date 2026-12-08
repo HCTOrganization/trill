@@ -182,6 +182,45 @@ impl State {
         matches!(&self.macros, Some(MacroView::Edit(d)) if d.capturing_trigger)
     }
 
+    /// What the capture overlay shows while the macro editor waits for
+    /// input: the prompt, and the button that ends the wait (with its
+    /// icon and label). `None` when it isn't waiting.
+    pub(super) fn macro_capture_prompt(&self, lang: &LanguageIdentifier) -> Option<(String, Message, Icon, String)> {
+        let Some(MacroView::Edit(d)) = &self.macros else {
+            return None;
+        };
+        if d.capturing_trigger {
+            let prompt = if d.chord.is_empty() {
+                t!(lang, "settings-macro-press-combo")
+            } else {
+                format!("{} …", input::describe_chord(lang, &d.chord))
+            };
+            Some((
+                prompt,
+                msg(MacroMessage::TriggerCancel),
+                Icon::X,
+                t!(lang, "save-action-cancel"),
+            ))
+        } else if d.recording.is_some() {
+            Some((
+                t!(lang, "settings-macro-recording"),
+                msg(MacroMessage::RecordStop),
+                Icon::Square,
+                t!(lang, "settings-macro-stop"),
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// The Input pane is waiting for an input: a key binding, a macro
+    /// trigger, or a macro recording. The App stops feeding the gamepad
+    /// to the menu focus ring meanwhile, so a pad press can only land in
+    /// the capture.
+    pub fn waits_for_input(&self) -> bool {
+        self.capture_target.is_some() || self.is_capturing_macro_trigger() || self.is_recording_macro()
+    }
+
     pub(super) fn is_recording_macro(&self) -> bool {
         matches!(&self.macros, Some(MacroView::Edit(d)) if d.recording.is_some())
     }

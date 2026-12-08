@@ -122,7 +122,9 @@ impl App {
                 let close_btn = widgets::icon_button_styled(
                     lucide_icons::Icon::X,
                     t!(lang, "playback-close"),
-                    Some(Message::Session(session::Message::CloseSettings)),
+                    // Not while the Input pane waits for a key: its own
+                    // Cancel is the way out of that.
+                    (!self.settings.waits_for_input()).then_some(Message::Session(session::Message::CloseSettings)),
                     [4.0, 8.0],
                     widgets::window_close,
                 );
@@ -150,9 +152,7 @@ impl App {
                     anim::pop(modal_panel, progress, 12.0),
                     0.45 * progress,
                     Message::NoOp,
-                    self.session
-                        .settings
-                        .shown()
+                    (self.session.settings.shown() && !self.settings.waits_for_input())
                         .then_some(Message::Session(session::Message::CloseSettings)),
                 );
                 iced::widget::stack![Element::from(session_view), modal].into()

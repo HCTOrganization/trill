@@ -93,6 +93,8 @@ impl Input<'_> {
 pub struct InputCapture<'a, Message, Theme = iced::Theme, Renderer = iced::Renderer> {
     content: Element<'a, Message, Theme, Renderer>,
     on_input: Box<dyn Fn(Input<'_>) -> Option<Message> + 'a>,
+    /// See [`Self::exclusive`].
+    exclusive: bool,
 }
 
 impl<'a, Message, Theme, Renderer> InputCapture<'a, Message, Theme, Renderer> {
@@ -103,7 +105,19 @@ impl<'a, Message, Theme, Renderer> InputCapture<'a, Message, Theme, Renderer> {
         Self {
             content: content.into(),
             on_input: Box::new(on_input),
+            exclusive: false,
         }
+    }
+
+    /// Take every keyboard event before the content sees it, and mark it
+    /// captured so no outer handler acts on it either. For while the
+    /// user is pressing the key to bind: Space, Enter, Tab, arrows or
+    /// Esc must become the binding, not press a button, move focus, or
+    /// reach the session. Gamepad events already only go to the
+    /// callback.
+    pub fn exclusive(mut self, exclusive: bool) -> Self {
+        self.exclusive = exclusive;
+        self
     }
 }
 
@@ -146,6 +160,16 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if self.exclusive {
+            if let Event::Keyboard(kb) = event {
+                if let Some(message) = (self.on_input)(Input::Keyboard(kb)) {
+                    shell.publish(message);
+                }
+                shell.capture_event();
+                return;
+            }
+        }
+
         // Child first so focused widgets still get their keys —
         // we only fire on events nobody else consumed.
         self.content.as_widget_mut().update(
