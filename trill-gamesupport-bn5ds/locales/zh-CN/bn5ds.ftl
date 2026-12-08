@@ -1,7 +1,7 @@
-name = ROCKMAN EXE 5 DS TWIN LEADERS（英文版）
+name = 洛克人EXE5 双重领袖（英文版）
 short = BN5DS
-variant-0 = ROCKMAN EXE 5 DS TWIN LEADERS（英文版）
-variant-0-short = TWIN LEADERS
+variant-0 = 洛克人EXE5 双重领袖（英文版）
+variant-0-short = 双重领袖
 match-type-0-0 = 一局（组队）
 match-type-0-1 = 一局
 match-type-1-0 = 三局（组队）
