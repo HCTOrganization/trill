@@ -275,3 +275,111 @@ jobs:
           files: |
             ./dist/trill-aarch64-linux.AppImage
             ./dist/trill-aarch64-linux.debug
+
+  release-win32-i686:
+    runs-on: windows-2022
+    needs: create-release
+    # Uploads the 32-bit installer to the release create-release made.
+    permissions:
+      contents: write
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: 3.5
+    steps:
+      # See the note in release-win32-x64.
+      - name: Allow long paths
+        shell: bash
+        run: |
+          git config --global core.longpaths true
+          git config --system core.longpaths true || true
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: git fetch --tags --force
+      - name: Install Protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      # x64 tools cross-compiling to x86, so build scripts still run
+      # natively. win/build.sh passes the matching target to clang for the
+      # melonDS core.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64_x86
+      - name: Install Ninja (CMake generator for the melonDS core)
+        run: choco install ninja -y
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: i686-pc-windows-msvc
+      # Its own shared-key: same runner image and host triple as
+      # release-win32-x64, which would otherwise share one cache entry.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-dist-i686
+          save-if: false
+      - name: Install Python build deps
+        run: pip install semver==3.0.0-dev3 toml mako
+      - name: Build
+        shell: bash
+        run: ./win/build.sh i686
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            ./dist/trill-i686-windows.exe
+
+  release-linux-armhf:
+    # 32-bit ARM, cross-compiled on the native ARM64 runner. Pinned to
+    # 22.04 for the same glibc reason as release-linux-x86_64.
+    runs-on: ubuntu-22.04-arm
+    needs: create-release
+    # Uploads the AppImage + .debug sidecar to the release create-release
+    # made.
+    permissions:
+      contents: write
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: 3.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: git fetch --tags --force
+      - name: Install Protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: armv7-unknown-linux-gnueabihf
+      # Its own shared-key: same runner and host triple as
+      # release-linux-aarch64.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-dist-armhf
+          save-if: false
+      - name: Install Python build deps
+        run: sudo pip3 install semver==3.0.0-dev3 toml mako
+      # Cross-compile on the aarch64 runner: ports.ubuntu.com serves both
+      # arm64 and armhf, so the armhf -dev packages install via multiarch.
+      # The existing sources are pinned to arm64 first, so apt doesn't ask
+      # a mirror that has no armhf packages for them.
+      - name: Install system packages
+        run: |
+          sudo dpkg --add-architecture armhf
+          sudo sed -i -E 's/^deb (http|mirror)/deb [arch=arm64] \1/' /etc/apt/sources.list
+          {
+            echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports jammy main universe"
+            echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports jammy-updates main universe"
+            echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports jammy-security main universe"
+          } | sudo tee /etc/apt/sources.list.d/armhf.list
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y alsa build-essential clang cmake curl fuse git pkgconf sudo wget gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libsdl2-dev:armhf libasound2-dev:armhf librust-atk-dev:armhf librust-gdk-pixbuf-dev:armhf librust-gdk-sys-dev:armhf librust-pango-dev:armhf
+      - name: Build
+        run: ./linux/build-armhf.sh
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            ./dist/trill-armhf-linux.AppImage
+            ./dist/trill-armhf-linux.debug

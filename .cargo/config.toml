@@ -12,3 +12,9 @@ rustflags = ["-C", "link-args=-weak_framework CoreHaptics"]
 # probes) don't — link it explicitly.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "link-arg=shell32.lib"]
+# Same reason as x86_64-pc-windows-msvc above.
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "link-arg=shell32.lib"]
+# Linux ARMHF is cross-compiled from an aarch64 host (see linux/build.sh).
+[target.armv7-unknown-linux-gnueabihf]
+linker = "arm-linux-gnueabihf-gcc"

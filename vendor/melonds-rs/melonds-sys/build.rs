@@ -78,12 +78,19 @@ fn main() {
         .unwrap_or(false);
 
     let build_dir = if let Some(clang) = &clang {
-        build_core_windows(&out_dir, &melonds_dir, jit, clang, crt_static)
+        build_core_windows(&out_dir, &melonds_dir, jit, clang, crt_static, &target_arch)
     } else {
         build_core_unix(&melonds_dir, jit)
     };
 
-    compile_shim(&manifest_dir, &melonds_dir, jit, clang.as_ref(), crt_static);
+    compile_shim(
+        &manifest_dir,
+        &melonds_dir,
+        jit,
+        clang.as_ref(),
+        crt_static,
+        &target_arch,
+    );
     emit_link_directives(&build_dir, &target_os);
 
     bindgen::Builder::default()
@@ -309,7 +316,14 @@ fn build_core_unix(melonds_dir: &Path, jit: bool) -> PathBuf {
 /// `windows-msvc` means a Visual Studio generator and `cl`-shaped flags
 /// handed to a compiler that wants neither — so CMake is driven
 /// directly instead.
-fn build_core_windows(out_dir: &Path, melonds_dir: &Path, jit: bool, clang: &Clang, crt_static: bool) -> PathBuf {
+fn build_core_windows(
+    out_dir: &Path,
+    melonds_dir: &Path,
+    jit: bool,
+    clang: &Clang,
+    crt_static: bool,
+    target_arch: &str,
+) -> PathBuf {
     let build_dir = out_dir.join("core-build");
 
     // Cargo reuses OUT_DIR across revisions of a git dependency, but
@@ -341,16 +355,26 @@ fn build_core_windows(out_dir: &Path, melonds_dir: &Path, jit: bool, clang: &Cla
         }
     }
 
+    let mut configure = Command::new("cmake");
+    configure
+        .arg("-S")
+        .arg(melonds_dir)
+        .arg("-B")
+        .arg(&build_dir)
+        .arg("-G")
+        .arg("Ninja")
+        .arg("-DCMAKE_BUILD_TYPE=Release");
+    // clang targets the host (x86_64) unless told otherwise, whatever
+    // arch the MSVC environment on PATH is set up for. Left alone for
+    // x86_64 so that build keeps its exact configuration.
+    if let Some(triple) = windows_clang_triple(target_arch) {
+        for lang in ["C", "CXX", "ASM"] {
+            configure.arg(format!("-DCMAKE_{lang}_COMPILER_TARGET={triple}"));
+        }
+    }
     run(
         "cmake configure",
-        Command::new("cmake")
-            .arg("-S")
-            .arg(melonds_dir)
-            .arg("-B")
-            .arg(&build_dir)
-            .arg("-G")
-            .arg("Ninja")
-            .arg("-DCMAKE_BUILD_TYPE=Release")
+        configure
             // CodeView, which is what clang emits for `-g` on an MSVC
             // target: it rides in the objects, link.exe folds it into
             // the binary's PDB, and a crash offset in a user's minidump
@@ -407,7 +431,14 @@ fn build_core_windows(out_dir: &Path, melonds_dir: &Path, jit: bool, clang: &Cla
 /// core's constructor writes past the end of it. That corruption
 /// presents as a SIGSEGV deep inside the ARMJIT constructor and looks
 /// nothing like an ABI mismatch. `-fwrapv` likewise is PUBLIC on `core`.
-fn compile_shim(manifest_dir: &Path, melonds_dir: &Path, jit: bool, clang: Option<&Clang>, crt_static: bool) {
+fn compile_shim(
+    manifest_dir: &Path,
+    melonds_dir: &Path,
+    jit: bool,
+    clang: Option<&Clang>,
+    crt_static: bool,
+    target_arch: &str,
+) {
     let mut shim = cc::Build::new();
     shim.cpp(true)
         .std("c++20")
@@ -436,6 +467,11 @@ fn compile_shim(manifest_dir: &Path, melonds_dir: &Path, jit: bool, clang: Optio
             // The core carries CodeView for the same reason, and this
             // is the one object cc compiles rather than CMake.
             .flag("-g");
+        // Same target as the core: an x86 shim against an x64 core is
+        // the silent layout disagreement described above.
+        if let Some(triple) = windows_clang_triple(target_arch) {
+            shim.flag(format!("--target={triple}"));
+        }
     }
     // Emits the link-search + `static=melonds_shim` + C++ stdlib lines;
     // the shim archive must precede the core's for single-pass linkers,
@@ -515,6 +551,15 @@ fn windows_clang() -> Clang {
     }
 }
 
+/// The `--target` triple clang needs for a Windows arch other than the
+/// x86_64 default it assumes, or `None` when it needs no telling.
+fn windows_clang_triple(target_arch: &str) -> Option<&'static str> {
+    match target_arch {
+        "x86" => Some("i686-pc-windows-msvc"),
+        "aarch64" => Some("aarch64-pc-windows-msvc"),
+        _ => None,
+    }
+}
 /// CMake parses `-D` values as strings, where a backslash starts an
 /// escape — so every path handed to it goes in with forward slashes.
 fn cmake_path(path: &Path) -> String {

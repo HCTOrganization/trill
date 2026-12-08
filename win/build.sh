@@ -21,6 +21,25 @@ if [ -z "${OPENSSL_SRC_PERL:-}" ] && [ -x "/c/Strawberry/perl/bin/perl.exe" ]; t
     export OPENSSL_SRC_PERL="C:/Strawberry/perl/bin/perl.exe"
 fi
 
+# Target architecture: first argument, else x86_64. Supported: x86_64, i686.
+# The MSVC environment on PATH has to target the same architecture (see the
+# msvc-dev-cmd step in release.yaml).
+target_arch="${1:-x86_64}"
+case "${target_arch}" in
+    x86_64)
+        rust_target="x86_64-pc-windows-msvc"
+        ffmpeg_arch="x86_64"
+        ;;
+    i686)
+        rust_target="i686-pc-windows-msvc"
+        ffmpeg_arch="x86"
+        ;;
+    *)
+        echo "unsupported target architecture: ${target_arch}" >&2
+        exit 1
+        ;;
+esac
+
 # Cleanup.
 function cleanup {
     rm -rf Trill.iconset trill_win_workdir
@@ -41,7 +60,7 @@ rm -rf Trill.iconset
 
 # Build Windows binaries. MSVC target — statically links the MSVC
 # runtime so no mingw DLL bundling is needed.
-cargo build --bin trill --profile release-dist --target x86_64-pc-windows-msvc
+cargo build --bin trill --profile release-dist --target "${rust_target}"
 
 # Download and install Nsis7z plugin before building installer
 nsis7z_archive_url="https://nsis.sourceforge.io/mediawiki/images/6/69/Nsis7z_19.00.7z"
@@ -76,19 +95,30 @@ tools/mako_generate.py "$(dirname "${BASH_SOURCE[0]}")/installer.nsi.mako" >tril
 pushd trill_win_workdir
 
 cp ../trill/icon.ico .
-cp ../target/x86_64-pc-windows-msvc/release-dist/trill.exe trill.exe
+cp "../target/${rust_target}/release-dist/trill.exe" trill.exe
 
-angle_zip_url="https://github.com/google/gfbuild-angle/releases/download/github%2Fgoogle%2Fgfbuild-angle%2Ff810e998993290f049bbdad4fae975e4867100ad/gfbuild-angle-f810e998993290f049bbdad4fae975e4867100ad-Windows_x64_Release.zip"
-curl -L -o angle.zip "${angle_zip_url}"
-unzip -o -j angle.zip "lib/libEGL.dll" "lib/libGLESv2.dll" -d .
-rm angle.zip
+if [ "${target_arch}" = "i686" ]; then
+    # gfbuild-angle publishes no 32-bit build, so take ANGLE from the
+    # 32-bit Chrome 109 installer instead.
+    chrome_version="109.0.5414.120"
+    chrome_url="https://dl.google.com/release2/chrome/acihtkcueyye3ymoj2afvv7ulzxa_${chrome_version}/${chrome_version}_chrome_installer.exe"
+    curl -L -o chrome_installer.exe "${chrome_url}"
+    7z x chrome_installer.exe
+    7z e -aoa chrome.7z "Chrome-bin/${chrome_version}/libEGL.dll" "Chrome-bin/${chrome_version}/libGLESv2.dll"
+    rm chrome_installer.exe chrome.7z
+else
+    angle_zip_url="https://github.com/google/gfbuild-angle/releases/download/github%2Fgoogle%2Fgfbuild-angle%2Ff810e998993290f049bbdad4fae975e4867100ad/gfbuild-angle-f810e998993290f049bbdad4fae975e4867100ad-Windows_x64_Release.zip"
+    curl -L -o angle.zip "${angle_zip_url}"
+    unzip -o -j angle.zip "lib/libEGL.dll" "lib/libGLESv2.dll" -d .
+    rm angle.zip
+fi
 
 ffmpeg_version="9.0.1"
-curl -L -o ffmpeg.exe "https://github.com/HCTOrganization/ffmpeg-build/releases/download/ffmpeg-${ffmpeg_version}/ffmpeg-windows-x86_64.exe"
+curl -L -o ffmpeg.exe "https://github.com/HCTOrganization/ffmpeg-build/releases/download/ffmpeg-${ffmpeg_version}/ffmpeg-windows-${ffmpeg_arch}.exe"
 
 makensis installer.nsi
 popd
 
 mkdir -p dist
-mv trill_win_workdir/installer.exe "dist/trill-x86_64-windows.exe"
+mv trill_win_workdir/installer.exe "dist/trill-${target_arch}-windows.exe"
 rm -rf trill_win_workdir

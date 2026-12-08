@@ -3,7 +3,13 @@ set -e
 
 cd "$(dirname "$0")"
 
-trill_bin_path="$(pwd)/$(uname -m)/bin"
+# The bin directory is named for the AppImage's architecture, which for
+# 32-bit ARM is "armhf" whatever `uname -m` says (armv7l, armv8l, ...).
+case "$(uname -m)" in
+    arm*) trill_arch="armhf" ;;
+    *) trill_arch="$(uname -m)" ;;
+esac
+trill_bin_path="$(pwd)/${trill_arch}/bin"
 
 PATH="${trill_bin_path}:${PATH}"
 export PATH
