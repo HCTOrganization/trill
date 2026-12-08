@@ -374,7 +374,7 @@ jobs:
             echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports jammy-security main universe"
           } | sudo tee /etc/apt/sources.list.d/armhf.list
           sudo apt-get update -y
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y alsa build-essential clang cmake curl fuse git pkgconf sudo wget gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libsdl2-dev:armhf libasound2-dev:armhf librust-atk-dev:armhf librust-gdk-pixbuf-dev:armhf librust-gdk-sys-dev:armhf librust-pango-dev:armhf
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y alsa build-essential clang cmake curl fuse git pkgconf sudo wget gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libsdl2-dev:armhf libasound2-dev:armhf libssl-dev:armhf librust-atk-dev:armhf librust-gdk-pixbuf-dev:armhf librust-gdk-sys-dev:armhf librust-pango-dev:armhf
       - name: Build
         run: ./linux/build-armhf.sh
       - uses: softprops/action-gh-release@v2
