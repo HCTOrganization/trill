@@ -1,6 +1,6 @@
 [package]
 name = "trill"
-version = "5.2.0-prerelease-261207-1828"
+version = "5.2.0-prerelease-261208-1639"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false

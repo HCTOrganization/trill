@@ -1,4 +1,7 @@
+mod keyboard;
+
 use crate::i18n::{t, SUPPORTED_LANGS};
+use crate::ui::focus;
 use crate::ui::style::{STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_DISPLAY, TEXT_TITLE};
 use crate::ui::widgets;
 use crate::ui::widgets::labeled;
@@ -15,21 +18,44 @@ pub enum Message {
     LanguageSelected(LanguageIdentifier),
     OpenRomsFolder,
     RescanRoms,
+    /// Open the on-screen keyboard, the nickname step's way in for a
+    /// player with a gamepad and no keyboard.
+    OpenPadKeyboard,
+    /// A key of the on-screen keyboard, pressed with the mouse or typed
+    /// from the pad.
+    PadKey(keyboard::Key),
 }
 
-/// Welcome-screen state: just the in-progress nickname draft until
-/// the user hits Continue, at which point App copies it into
-/// `config.nickname` and the welcome screen is never shown again.
+pub use keyboard::{pages_for, Key as PadKey, PadKeyboard};
+
+/// Welcome-screen state: the in-progress nickname draft until the user
+/// hits Continue, at which point App copies it into `config.nickname`
+/// and the welcome screen is never shown again. `pad` is the on-screen
+/// keyboard while that extra screen is up.
 #[derive(Default)]
 pub struct State {
     pub nickname_draft: String,
+    pub pad: Option<PadKeyboard>,
 }
 
 impl State {
     pub fn from_nickname(nickname: Option<&str>) -> Self {
         Self {
             nickname_draft: nickname.unwrap_or_default().to_string(),
+            pad: None,
         }
+    }
+
+    /// Open the on-screen keyboard for `lang`.
+    pub fn open_pad(&mut self, lang: &LanguageIdentifier) {
+        self.pad = Some(PadKeyboard::new(pages_for(lang)));
+    }
+
+    /// Press a key of the on-screen keyboard. Done closes it.
+    pub fn press_pad_key(&mut self, lang: &LanguageIdentifier, key: keyboard::Key) {
+        let Some(mut pad) = self.pad else { return };
+        let done = keyboard::apply(key, &mut self.nickname_draft, &mut pad, pages_for(lang));
+        self.pad = if done { None } else { Some(pad) };
     }
 
     /// Returns Some(trimmed_nickname) if the user finalized the
@@ -56,6 +82,13 @@ pub fn view<'a>(
     roms_path: &std::path::Path,
     rescanning: bool,
 ) -> Element<'a, Message> {
+    if let Some(pad) = &state.pad {
+        return container(keyboard::view(lang, &state.nickname_draft, pad))
+            .padding(24)
+            .center(Fill)
+            .into();
+    }
+
     let has_roms = roms_count > 0;
 
     // Language selector — lets the user switch before nickname so the
@@ -68,7 +101,7 @@ pub fn view<'a>(
         .map(|id| crate::i18n::LanguageChoice::new(id.clone()))
         .collect();
     let lang_selected = lang_options.iter().find(|c| &c.id == lang).cloned();
-    let lang_picker = widgets::picker(lang_options, lang_selected, |c: crate::i18n::LanguageChoice| {
+    let lang_picker = widgets::focus_picker(lang_options, lang_selected, |c: crate::i18n::LanguageChoice| {
         Message::LanguageSelected(c.id)
     });
 
@@ -81,7 +114,32 @@ pub fn view<'a>(
             .align_y(Alignment::Center)
     };
 
-    // Step 1 — ROMs.
+    // Step 1 — ROMs. Controls join the controller focus ring in the order
+    // they are built, so the folder button comes first; the rescan button
+    // only joins while it can be pressed.
+    let folder_btn = focus::on_press(
+        Message::OpenRomsFolder,
+        widgets::labeled_icon_button(
+            Icon::Folder,
+            t!(lang, "welcome-open-folder"),
+            Message::OpenRomsFolder,
+            STANDARD_PADDING,
+            widgets::neutral,
+        ),
+    );
+    let rescan_btn = widgets::labeled_icon_button_maybe(
+        Icon::RefreshCw,
+        t!(lang, "rescan"),
+        (!rescanning).then_some(Message::RescanRoms),
+        STANDARD_PADDING,
+        widgets::neutral,
+    );
+    let rescan_btn = if rescanning {
+        rescan_btn
+    } else {
+        focus::on_press(Message::RescanRoms, rescan_btn)
+    };
+
     let mut roms_block = column![
         step_header(has_roms, t!(lang, "welcome-step-roms")),
         text(t!(lang, "welcome-step-roms-description"))
@@ -90,23 +148,7 @@ pub fn view<'a>(
         text(roms_path.display().to_string())
             .size(TEXT_CAPTION)
             .font(iced::Font::MONOSPACE),
-        row![
-            widgets::labeled_icon_button(
-                Icon::Folder,
-                t!(lang, "welcome-open-folder"),
-                Message::OpenRomsFolder,
-                STANDARD_PADDING,
-                widgets::neutral,
-            ),
-            widgets::labeled_icon_button_maybe(
-                Icon::RefreshCw,
-                t!(lang, "rescan"),
-                (!rescanning).then_some(Message::RescanRoms),
-                STANDARD_PADDING,
-                widgets::neutral,
-            ),
-        ]
-        .spacing(8),
+        row![folder_btn, rescan_btn].spacing(8),
     ]
     .spacing(6);
     if has_roms {
@@ -119,12 +161,6 @@ pub fn view<'a>(
 
     // Step 2 — nickname. Gated until at least one ROM is detected.
     let can_continue = has_roms && !state.nickname_draft.trim().is_empty();
-    let mut continue_btn = button(text(t!(lang, "welcome-continue"))).padding(STANDARD_PADDING);
-    if can_continue {
-        continue_btn = continue_btn.style(widgets::primary_button).on_press(Message::Continue);
-    } else {
-        continue_btn = continue_btn.style(widgets::neutral);
-    }
 
     let mut nickname_block = column![
         step_header(
@@ -136,12 +172,26 @@ pub fn view<'a>(
             .style(widgets::muted_text_style),
         labeled::<Message>(
             t!(lang, "settings-nickname"),
-            text_input("", &state.nickname_draft)
-                .on_input(Message::NicknameChanged)
-                .on_submit(Message::Continue)
-                .padding(STANDARD_PADDING)
-                .width(Length::Fixed(280.0))
-                .style(widgets::chunky_text_input),
+            row![
+                text_input("", &state.nickname_draft)
+                    .on_input(Message::NicknameChanged)
+                    .on_submit(Message::Continue)
+                    .padding(STANDARD_PADDING)
+                    .width(Length::Fixed(280.0))
+                    .style(widgets::chunky_text_input),
+                focus::on_press(
+                    Message::OpenPadKeyboard,
+                    widgets::labeled_icon_button(
+                        Icon::Gamepad2,
+                        t!(lang, "welcome-pad-keyboard"),
+                        Message::OpenPadKeyboard,
+                        STANDARD_PADDING,
+                        widgets::neutral,
+                    ),
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ),
     ]
     .spacing(6);
@@ -152,6 +202,16 @@ pub fn view<'a>(
                 .style(widgets::muted_text_style),
         );
     }
+    // Built last: it is the last stop on the focus ring.
+    let continue_btn = button(text(t!(lang, "welcome-continue"))).padding(STANDARD_PADDING);
+    let continue_btn: Element<'_, Message> = if can_continue {
+        focus::on_press(
+            Message::Continue,
+            continue_btn.style(widgets::primary_button).on_press(Message::Continue),
+        )
+    } else {
+        continue_btn.style(widgets::neutral).into()
+    };
     nickname_block = nickname_block.push(Space::new().height(8)).push(continue_btn);
 
     container(

@@ -454,6 +454,11 @@ welcome-step-nickname = ニックネームを設定
 welcome-step-nickname-description = 設定からいつでも変更できます。
 welcome-open-folder = ROM フォルダを開く
 welcome-roms-needed = 続行するには ROM を 1 つ以上追加してください。
+welcome-pad-keyboard = ゲームパッドで入力
+welcome-pad-backspace = もどる
+welcome-pad-space = スペース
+welcome-pad-done = 決定
+welcome-pad-hint = 十字キー：移動 / A：入力 / B：削除 / L・R：ページ切替 / START：決定
 
 # Common actions
 rescan = 再スキャン

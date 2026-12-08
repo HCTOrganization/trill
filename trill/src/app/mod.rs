@@ -371,7 +371,7 @@ impl App {
         // surfaces by polling SDL's queue — from the main thread, which
         // means from `update`. Nothing on the menu redraws on its own,
         // so tick the drain while the tabs are the thing on screen.
-        if self.menu_on_screen() {
+        if self.pad_nav_on_screen() {
             subs.push(iced::time::every(std::time::Duration::from_millis(50)).map(|_| Message::PollGamepad));
         }
         iced::Subscription::batch(subs)

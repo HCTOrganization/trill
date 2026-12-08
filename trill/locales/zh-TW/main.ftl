@@ -468,6 +468,11 @@ welcome-step-nickname = 設定你的暱稱
 welcome-step-nickname-description = 你可以隨時在設定中變更。
 welcome-open-folder = 開啟 ROM 資料夾
 welcome-roms-needed = 繼續前請至少新增一個 ROM。
+welcome-pad-keyboard = 使用手把輸入
+welcome-pad-backspace = 刪除
+welcome-pad-space = 空白
+welcome-pad-done = 確定
+welcome-pad-hint = 方向鍵：移動 / A：輸入 / B：刪除 / L·R：切換頁面 / START：確定
 
 # Common actions
 rescan = 重新掃描

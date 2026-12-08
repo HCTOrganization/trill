@@ -58,6 +58,7 @@ pub(super) struct NavActions {
     b: bool,
     l: bool,
     r: bool,
+    start: bool,
 }
 
 impl NavActions {
@@ -72,6 +73,7 @@ impl NavActions {
             b: on(MappedKey::B),
             l: on(MappedKey::L),
             r: on(MappedKey::R),
+            start: on(MappedKey::Start),
         }
     }
 }
@@ -97,6 +99,12 @@ impl App {
     /// screen — no session, no results card, no first-run welcome.
     pub(super) fn menu_on_screen(&self) -> bool {
         self.config.nickname.is_some() && !self.session.is_active() && self.session.results.is_none()
+    }
+
+    /// Whether the pad is polled and navigates what's on screen: the
+    /// tabs shell, or the first-run welcome screen.
+    pub(super) fn pad_nav_on_screen(&self) -> bool {
+        self.menu_on_screen() || self.config.nickname.is_none()
     }
 
     /// 0.0–1.0 progress of the leave hold, for the lobby band's Leave
@@ -128,6 +136,11 @@ impl App {
     /// typing), and every widget that takes keyboard input directly is
     /// untouched.
     pub(super) fn menu_input(&mut self, event: Event) -> Task<Message> {
+        // First run: none of the tabs' controls exist yet, and START
+        // must not open the Play tab's code modal behind the welcome.
+        if self.config.nickname.is_none() {
+            return self.welcome_input(event);
+        }
         let mut task = Task::none();
         if self.tab == Tab::Play {
             if let Some(effect) = self
@@ -171,17 +184,25 @@ impl App {
         if pressed(now.l, before.l) {
             return Task::batch([task, Task::done(Message::TabSelected(nearby_tab(self.tab, -1)))]);
         }
+        Task::batch([task, self.ring_step(now, before)])
+    }
+
+    /// The focus ring's own part of an input: d-pad left/right adjust the
+    /// focused control or walk the ring, up/down walk it, A presses it.
+    /// One press edge acts per call.
+    fn ring_step(&mut self, now: NavActions, before: NavActions) -> Task<Message> {
+        let pressed = |action: bool, was: bool| action && !was;
         if pressed(now.right, before.right) {
-            if let Some(cmd) = self.step_horizontal(true) {
-                return Task::batch([task, Task::done(cmd.into_message())]);
-            }
-            return task;
+            return match self.step_horizontal(true) {
+                Some(cmd) => Task::done(cmd.into_message()),
+                None => Task::none(),
+            };
         }
         if pressed(now.left, before.left) {
-            if let Some(cmd) = self.step_horizontal(false) {
-                return Task::batch([task, Task::done(cmd.into_message())]);
-            }
-            return task;
+            return match self.step_horizontal(false) {
+                Some(cmd) => Task::done(cmd.into_message()),
+                None => Task::none(),
+            };
         }
         if pressed(now.down, before.down) {
             focus::nudge(&mut self.focus, 1);
@@ -189,10 +210,56 @@ impl App {
             focus::nudge(&mut self.focus, -1);
         } else if pressed(now.a, before.a) {
             if let Some(cmd) = focus::activation(self.focus) {
-                return Task::batch([task, Task::done(cmd.into_message())]);
+                return Task::done(cmd.into_message());
             }
         }
-        task
+        Task::none()
+    }
+
+    /// Pad input on the first-run welcome screen. The controls there
+    /// ride the same focus ring as the tabs; with the on-screen keyboard
+    /// up the pad drives its grid instead: d-pad moves the cursor, A
+    /// types the key under it, B erases, L/R flip pages and START is
+    /// Done. Pad-only like the rest of the menu (see [`drives_ring`]).
+    fn welcome_input(&mut self, event: Event) -> Task<Message> {
+        use crate::tabs::welcome::{self, Message as W};
+        if !drives_ring(&event) {
+            return Task::none();
+        }
+        self.menu_held.apply(&event);
+        let now = NavActions::read(&self.config.input_mapping, &self.menu_held);
+        let before = std::mem::replace(&mut self.nav_actions, now);
+        let pressed = |action: bool, was: bool| action && !was;
+
+        let Some(mut pad) = self.welcome.pad else {
+            return self.ring_step(now, before);
+        };
+        let pages = welcome::pages_for(&self.config.language);
+        let key = |key| Task::done(Message::Welcome(W::PadKey(key)));
+        if pressed(now.a, before.a) {
+            return pad.current(pages).map_or_else(Task::none, key);
+        }
+        if pressed(now.b, before.b) {
+            return key(welcome::PadKey::Backspace);
+        }
+        if pressed(now.start, before.start) {
+            return key(welcome::PadKey::Done);
+        }
+        if pressed(now.r, before.r) {
+            pad.flip(pages, 1);
+        } else if pressed(now.l, before.l) {
+            pad.flip(pages, -1);
+        } else if pressed(now.right, before.right) {
+            pad.step(pages, 1, 0);
+        } else if pressed(now.left, before.left) {
+            pad.step(pages, -1, 0);
+        } else if pressed(now.down, before.down) {
+            pad.step(pages, 0, 1);
+        } else if pressed(now.up, before.up) {
+            pad.step(pages, 0, -1);
+        }
+        self.welcome.pad = Some(pad);
+        Task::none()
     }
 
     /// Start the B hold that leaves the lobby band, and schedule the

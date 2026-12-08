@@ -8055,7 +8055,7 @@ dependencies = [
 
 [[package]]
 name = "trill"
-version = "5.2.0-prerelease-261207-1828"
+version = "5.2.0-prerelease-261208-1639"
 dependencies = [
  "anyhow",
  "arboard",

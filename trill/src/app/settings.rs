@@ -221,6 +221,20 @@ impl App {
                 iced::Task::none()
             }
             M::RescanRoms => self.rescan_off_thread(RescanFollowup::Refresh),
+            M::OpenPadKeyboard => {
+                self.welcome.open_pad(&self.config.language);
+                // The keyboard draws its own cursor; the ring's index
+                // belonged to the controls it replaced.
+                crate::ui::focus::clear(&mut self.focus);
+                iced::Task::none()
+            }
+            M::PadKey(key) => {
+                self.welcome.press_pad_key(&self.config.language, key);
+                if self.welcome.pad.is_none() {
+                    crate::ui::focus::clear(&mut self.focus);
+                }
+                iced::Task::none()
+            }
         }
     }
 }

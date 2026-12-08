@@ -1,0 +1,456 @@
+//! On-screen keyboard for the welcome screen's nickname step.
+//!
+//! A player with a gamepad and no keyboard can't type into the text
+//! input, so this is the extra screen that does it for them: a grid of
+//! keys in the style of the console games' own name-entry screens. The
+//! d-pad walks the grid, A types the highlighted key, B erases, L/R
+//! flip between pages and START finishes. Every key is also a plain
+//! button, so the mouse works too.
+//!
+//! The grid itself is data ([`Page::grid`]) and the cursor is plain
+//! state ([`PadKeyboard`]) so the navigation can be unit tested
+//! without any UI. The App feeds pad edges into it (see
+//! `app/nav.rs`) and draws it with [`view`].
+
+use super::Message;
+use crate::i18n::t;
+use crate::ui::style::{TEXT_BODY, TEXT_CAPTION, TEXT_TITLE};
+use crate::ui::widgets;
+use iced::widget::{button, container, text, Column, Row, Space};
+use iced::{Alignment, Element, Length};
+use unic_langid::LanguageIdentifier;
+
+/// Longest nickname the pad will type. The text input has no cap, but
+/// a name picked a letter at a time should stay short enough to read
+/// in the lobby and on the replay captions.
+pub const MAX_NICKNAME_CHARS: usize = 20;
+
+/// Character columns in a page; the command column sits after them.
+const CHAR_COLS: usize = 15;
+/// Character columns per visual group (the gojūon blocks, in kana).
+const GROUP: usize = 5;
+const COLS: usize = CHAR_COLS + 1;
+const ROWS: usize = 6;
+/// The command column.
+const COMMAND_COL: usize = CHAR_COLS;
+
+const CELL: f32 = 36.0;
+const COMMAND_WIDTH: f32 = 104.0;
+/// Every key sits in a ring-sized frame (see [`cursor_ring`]), so the
+/// frames butt together and their padding is the gap between keys.
+const RING: f32 = 2.0;
+const GROUP_GAP: f32 = 10.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Hiragana,
+    Katakana,
+    /// Latin letters of both cases, digits and common symbols.
+    Latin,
+}
+
+/// What a cell does when pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Char(char),
+    /// Jump to another page.
+    Page(Page),
+    Backspace,
+    Space,
+    /// Finish: back to the welcome screen with the name as typed.
+    Done,
+}
+
+type Cell = Option<Key>;
+type Grid = [[Cell; COLS]; ROWS];
+
+/// The pages a language offers, first page first. Japanese gets both
+/// kana syllabaries like the games do; every other language types its
+/// nickname in Latin letters.
+pub fn pages_for(lang: &LanguageIdentifier) -> &'static [Page] {
+    if lang.language.as_str() == "ja" {
+        &[Page::Hiragana, Page::Katakana, Page::Latin]
+    } else {
+        &[Page::Latin]
+    }
+}
+
+impl Page {
+    /// The character rows, one string per row, [`CHAR_COLS`] chars each.
+    /// A space is an empty cell the cursor skips over.
+    fn char_rows(self) -> [&'static str; ROWS] {
+        match self {
+            Self::Hiragana => [
+                "あいうえおはひふへほがぎぐげご",
+                "かきくけこまみむめもざじずぜぞ",
+                "さしすせそや ゆ よだぢづでど",
+                "たちつてとらりるれろばびぶべぼ",
+                "なにぬねのわ を んぱぴぷぺぽ",
+                "ぁぃぅぇぉっゃゅょー     ",
+            ],
+            Self::Katakana => [
+                "アイウエオハヒフヘホガギグゲゴ",
+                "カキクケコマミムメモザジズゼゾ",
+                "サシスセソヤ ユ ヨダヂヅデド",
+                "タチツテトラリルレロバビブベボ",
+                "ナニヌネノワ ヲ ンパピプペポ",
+                "ァィゥェォッャュョー     ",
+            ],
+            Self::Latin => [
+                "ABCDEFGHIJKLMNO",
+                "PQRSTUVWXYZ    ",
+                "abcdefghijklmno",
+                "pqrstuvwxyz    ",
+                "1234567890-_.!?",
+                "+=()/&#$%@:'~,;",
+            ],
+        }
+    }
+
+    /// The label on the button that jumps to this page. These name a
+    /// script, so they read the same whichever language is selected.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hiragana => "ひらがな",
+            Self::Katakana => "カタカナ",
+            Self::Latin => "英数",
+        }
+    }
+
+    /// The full grid for this page among `pages`: character keys on the
+    /// left, and a command column on the right with a jump to every
+    /// other page above backspace / space / done.
+    fn grid(self, pages: &[Page]) -> Grid {
+        let mut grid: Grid = [[None; COLS]; ROWS];
+        for (row, line) in self.char_rows().iter().enumerate() {
+            for (col, ch) in line.chars().enumerate().take(CHAR_COLS) {
+                if ch != ' ' {
+                    grid[row][col] = Some(Key::Char(ch));
+                }
+            }
+        }
+        let others = pages.iter().copied().filter(|p| *p != self);
+        for (row, page) in others.enumerate().take(ROWS - 3) {
+            grid[row][COMMAND_COL] = Some(Key::Page(page));
+        }
+        grid[ROWS - 3][COMMAND_COL] = Some(Key::Backspace);
+        grid[ROWS - 2][COMMAND_COL] = Some(Key::Space);
+        grid[ROWS - 1][COMMAND_COL] = Some(Key::Done);
+        grid
+    }
+}
+
+/// Where the cursor is: a page and a cell on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PadKeyboard {
+    pub page: Page,
+    row: usize,
+    col: usize,
+}
+
+impl PadKeyboard {
+    /// A keyboard on the language's first page, cursor on its first key.
+    pub fn new(pages: &[Page]) -> Self {
+        let page = pages.first().copied().unwrap_or(Page::Latin);
+        Self { page, row: 0, col: 0 }
+    }
+
+    fn grid(&self, pages: &[Page]) -> Grid {
+        self.page.grid(pages)
+    }
+
+    /// The key under the cursor.
+    pub fn current(&self, pages: &[Page]) -> Option<Key> {
+        self.grid(pages)[self.row][self.col]
+    }
+
+    /// Whether the cursor is on this cell.
+    fn is_cursor(&self, row: usize, col: usize) -> bool {
+        self.row == row && self.col == col
+    }
+
+    /// Step the cursor one key in a direction, wrapping at the edges
+    /// and hopping over empty cells. Stays put if nothing else lies
+    /// that way.
+    pub fn step(&mut self, pages: &[Page], dx: isize, dy: isize) {
+        let grid = self.grid(pages);
+        let (mut row, mut col) = (self.row as isize, self.col as isize);
+        let reach = if dx != 0 { COLS } else { ROWS };
+        for _ in 0..reach {
+            row = (row + dy).rem_euclid(ROWS as isize);
+            col = (col + dx).rem_euclid(COLS as isize);
+            if grid[row as usize][col as usize].is_some() {
+                self.row = row as usize;
+                self.col = col as usize;
+                return;
+            }
+        }
+    }
+
+    /// Switch to the page `step` along `pages`, wrapping. The cursor
+    /// lands on the nearest key at the same spot.
+    pub fn flip(&mut self, pages: &[Page], step: isize) {
+        let at = pages.iter().position(|p| *p == self.page).unwrap_or(0) as isize;
+        if let Some(page) = pages.get((at + step).rem_euclid(pages.len().max(1) as isize) as usize) {
+            self.goto(pages, *page);
+        }
+    }
+
+    /// Jump to `page`, keeping the cursor's cell if the new page has a
+    /// key there and otherwise moving to the nearest key in the row,
+    /// then to the first key of the page.
+    pub fn goto(&mut self, pages: &[Page], page: Page) {
+        self.page = page;
+        let grid = self.grid(pages);
+        if grid[self.row][self.col].is_some() {
+            return;
+        }
+        let nearest = (0..COLS)
+            .filter(|c| grid[self.row][*c].is_some())
+            .min_by_key(|c| c.abs_diff(self.col));
+        match nearest {
+            Some(col) => self.col = col,
+            None => {
+                self.row = 0;
+                self.col = 0;
+            }
+        }
+    }
+}
+
+/// Fold a pressed key into the nickname draft. Returns whether the
+/// keyboard should close.
+pub fn apply(key: Key, draft: &mut String, keyboard: &mut PadKeyboard, pages: &[Page]) -> bool {
+    match key {
+        Key::Char(c) => {
+            if draft.chars().count() < MAX_NICKNAME_CHARS {
+                draft.push(c);
+            }
+        }
+        Key::Space => {
+            // A name can't start with a space (it's trimmed) and a run
+            // of them says nothing.
+            if !draft.is_empty() && !draft.ends_with(' ') && draft.chars().count() < MAX_NICKNAME_CHARS {
+                draft.push(' ');
+            }
+        }
+        Key::Backspace => {
+            draft.pop();
+        }
+        Key::Page(page) => keyboard.goto(pages, page),
+        Key::Done => return true,
+    }
+    false
+}
+
+/// The keyboard screen: the name so far above the key grid, and a hint
+/// line naming the pad's buttons.
+pub fn view<'a>(lang: &'a LanguageIdentifier, draft: &'a str, keyboard: &PadKeyboard) -> Element<'a, Message> {
+    let pages = pages_for(lang);
+    let grid = keyboard.grid(pages);
+
+    let mut rows = Column::new();
+    for (r, cells) in grid.iter().enumerate() {
+        let mut line = Row::new().align_y(Alignment::Center);
+        for (c, cell) in cells.iter().enumerate() {
+            if c == COMMAND_COL {
+                line = line.push(Space::new().width(GROUP_GAP + 2.0));
+            } else if c > 0 && c % GROUP == 0 {
+                line = line.push(Space::new().width(GROUP_GAP));
+            }
+            line = line.push(cell_view(*cell, c == COMMAND_COL, keyboard.is_cursor(r, c), lang));
+        }
+        rows = rows.push(line);
+    }
+
+    let shown = if draft.is_empty() {
+        "_".to_string()
+    } else {
+        format!("{draft}_")
+    };
+    let name = container(text(shown).size(TEXT_TITLE).font(iced::Font::MONOSPACE))
+        .padding([8, 14])
+        .width(Length::Fill)
+        .style(widgets::pane);
+
+    iced::widget::column![
+        text(t!(lang, "welcome-step-nickname")).size(TEXT_TITLE),
+        iced::widget::row![
+            name,
+            text(format!("{}/{}", draft.chars().count(), MAX_NICKNAME_CHARS))
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+        Space::new().height(6),
+        rows,
+        Space::new().height(6),
+        text(t!(lang, "welcome-pad-hint"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn cell_view<'a>(cell: Cell, command: bool, cursor: bool, lang: &LanguageIdentifier) -> Element<'a, Message> {
+    let width = if command { COMMAND_WIDTH } else { CELL };
+    let Some(key) = cell else {
+        return Space::new().width(width + RING * 2.0).height(CELL + RING * 2.0).into();
+    };
+    let label = match key {
+        Key::Char(c) => c.to_string(),
+        Key::Page(page) => page.label().to_string(),
+        Key::Backspace => t!(lang, "welcome-pad-backspace"),
+        Key::Space => t!(lang, "welcome-pad-space"),
+        Key::Done => t!(lang, "welcome-pad-done"),
+    };
+    let style: fn(&iced::Theme, button::Status) -> button::Style = if key == Key::Done {
+        widgets::primary_button
+    } else {
+        widgets::neutral
+    };
+    let btn = button(
+        text(label)
+            .size(TEXT_BODY)
+            .width(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Center),
+    )
+    .padding(0)
+    .width(width)
+    .height(CELL)
+    .style(style)
+    .on_press(Message::PadKey(key));
+    cursor_ring(btn.into(), cursor)
+}
+
+/// Frame a key, outlined while the cursor is on it. The frame is there
+/// either way so the cursor moving never shifts the grid. The outline
+/// is the text colour: it reads on the accent-filled Done key too.
+fn cursor_ring<'a>(content: Element<'a, Message>, cursor: bool) -> Element<'a, Message> {
+    container(content)
+        .padding(RING)
+        .style(move |theme: &iced::Theme| container::Style {
+            border: iced::Border {
+                radius: widgets::tech_radius(8.0),
+                width: if cursor { 2.0 } else { 0.0 },
+                color: theme.palette().text,
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const JA: &[Page] = &[Page::Hiragana, Page::Katakana, Page::Latin];
+    const LATIN: &[Page] = &[Page::Latin];
+
+    fn char_at(kb: &PadKeyboard, pages: &[Page]) -> Option<char> {
+        match kb.current(pages) {
+            Some(Key::Char(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn every_row_is_exactly_one_page_wide() {
+        for page in JA {
+            for row in page.char_rows() {
+                assert_eq!(row.chars().count(), CHAR_COLS, "{page:?}: {row:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn cursor_hops_over_empty_cells() {
+        let mut kb = PadKeyboard::new(JA);
+        // Row 2, column 5 is や; the cell right of it is empty and ゆ
+        // comes next.
+        kb.row = 2;
+        kb.col = 5;
+        assert_eq!(char_at(&kb, JA), Some('や'));
+        kb.step(JA, 1, 0);
+        assert_eq!(char_at(&kb, JA), Some('ゆ'));
+        kb.step(JA, -1, 0);
+        assert_eq!(char_at(&kb, JA), Some('や'));
+    }
+
+    #[test]
+    fn cursor_wraps_at_the_edges() {
+        let mut kb = PadKeyboard::new(JA);
+        kb.step(JA, 0, -1);
+        // Row 5, column 0 is the small ぁ.
+        assert_eq!(char_at(&kb, JA), Some('ぁ'));
+        kb.step(JA, 0, 1);
+        assert_eq!(char_at(&kb, JA), Some('あ'));
+        kb.step(JA, -1, 0);
+        assert_eq!(kb.current(JA), Some(Key::Page(Page::Katakana)));
+    }
+
+    #[test]
+    fn only_the_other_pages_get_a_jump_key() {
+        let grid = Page::Katakana.grid(JA);
+        assert_eq!(grid[0][COMMAND_COL], Some(Key::Page(Page::Hiragana)));
+        assert_eq!(grid[1][COMMAND_COL], Some(Key::Page(Page::Latin)));
+        assert_eq!(grid[2][COMMAND_COL], None);
+        assert_eq!(grid[3][COMMAND_COL], Some(Key::Backspace));
+        assert_eq!(grid[5][COMMAND_COL], Some(Key::Done));
+    }
+
+    #[test]
+    fn a_single_page_language_has_no_jump_keys() {
+        let grid = Page::Latin.grid(LATIN);
+        assert!((0..ROWS - 3).all(|r| grid[r][COMMAND_COL].is_none()));
+        let mut kb = PadKeyboard::new(LATIN);
+        // The command column's empty top is skipped going up from row 0.
+        kb.col = COMMAND_COL;
+        kb.row = ROWS - 3;
+        kb.step(LATIN, 0, -1);
+        assert_eq!(kb.current(LATIN), Some(Key::Done));
+    }
+
+    #[test]
+    fn flipping_pages_keeps_the_cursor_on_a_key() {
+        let mut kb = PadKeyboard::new(JA);
+        kb.row = 5;
+        kb.col = 12; // empty on every page
+        kb.flip(JA, 1);
+        assert_eq!(kb.page, Page::Katakana);
+        assert!(kb.current(JA).is_some());
+        kb.flip(JA, -2);
+        assert_eq!(kb.page, Page::Latin);
+        assert!(kb.current(JA).is_some());
+    }
+
+    #[test]
+    fn typing_respects_the_length_cap_and_space_rules() {
+        let mut kb = PadKeyboard::new(LATIN);
+        let mut draft = String::new();
+        apply(Key::Space, &mut draft, &mut kb, LATIN);
+        assert_eq!(draft, "");
+        apply(Key::Char('a'), &mut draft, &mut kb, LATIN);
+        apply(Key::Space, &mut draft, &mut kb, LATIN);
+        apply(Key::Space, &mut draft, &mut kb, LATIN);
+        assert_eq!(draft, "a ");
+        apply(Key::Backspace, &mut draft, &mut kb, LATIN);
+        apply(Key::Backspace, &mut draft, &mut kb, LATIN);
+        apply(Key::Backspace, &mut draft, &mut kb, LATIN);
+        assert_eq!(draft, "");
+        for _ in 0..MAX_NICKNAME_CHARS + 5 {
+            apply(Key::Char('あ'), &mut draft, &mut kb, LATIN);
+        }
+        assert_eq!(draft.chars().count(), MAX_NICKNAME_CHARS);
+        assert!(apply(Key::Done, &mut draft, &mut kb, LATIN));
+    }
+
+    #[test]
+    fn japanese_gets_kana_pages_and_others_get_latin() {
+        let ja: LanguageIdentifier = "ja-JP".parse().unwrap();
+        let ko: LanguageIdentifier = "ko-KR".parse().unwrap();
+        assert_eq!(pages_for(&ja).first(), Some(&Page::Hiragana));
+        assert_eq!(pages_for(&ko), &[Page::Latin]);
+    }
+}

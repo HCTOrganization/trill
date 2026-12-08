@@ -48,6 +48,7 @@ pub enum Command {
     Replays(tabs::replays::Message),
     Patches(tabs::patches::Message),
     Settings(tabs::settings::Message),
+    Welcome(tabs::welcome::Message),
 }
 
 impl Command {
@@ -60,7 +61,14 @@ impl Command {
             Self::Replays(msg) => AppMessage::Replays(msg),
             Self::Patches(msg) => AppMessage::Patches(msg),
             Self::Settings(msg) => AppMessage::Settings(msg),
+            Self::Welcome(msg) => AppMessage::Welcome(msg),
         }
+    }
+}
+
+impl From<tabs::welcome::Message> for Command {
+    fn from(msg: tabs::welcome::Message) -> Self {
+        Self::Welcome(msg)
     }
 }
 
