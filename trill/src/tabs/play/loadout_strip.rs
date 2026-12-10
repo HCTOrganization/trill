@@ -499,11 +499,25 @@ fn patch_download<'a>(
                         widgets::icon_button(
                             lucide_icons::Icon::RefreshCw,
                             t!(lang, "patches-retry"),
-                            Message::RetryPatchDownload(key),
+                            Message::RetryPatchDownload(key.clone()),
+                            [1.0, 1.0],
+                        ),
+                    ),
+                    // Dismissing the failure hands the game and patch
+                    // pickers back, so a selection that can't be
+                    // downloaded (repo unreachable, local copy deleted)
+                    // doesn't trap the user in this strip.
+                    crate::ui::focus::on_press(
+                        Message::CancelPatchDownload(key.clone()),
+                        widgets::icon_button(
+                            lucide_icons::Icon::X,
+                            t!(lang, "patches-cancel"),
+                            Message::CancelPatchDownload(key),
                             [1.0, 1.0],
                         ),
                     ),
                 ]
+                .spacing(4)
                 .align_y(Alignment::Center)
                 .into(),
                 trailing,
